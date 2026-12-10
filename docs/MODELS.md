@@ -341,6 +341,18 @@ Basic support: Strata offers this one quant, from the refreshed upload of 2026-1
 UD-Q2\_K\_XL, UD-IQ2\_XXS, UD-IQ1\_M, UD-IQ1\_S) are no longer offered for download. A file you already have keeps working: the model stays in the list, marked
 as installed and *no longer offered*, and Strata never deletes it. Download size for any build: the model file, the Vision shard (0.64 GB) and the DFlash 2 file (0.55 GB).
 
+**Community GGUF: OBLITERATED** ([OBLITERATUS/Inkling-2-Mini-OBLITERATED](https://huggingface.co/OBLITERATUS/Inkling-2-Mini-OBLITERATED), Apache-2.0)
+
+| Build | File size | In plain words |
+| --- | ---: | --- |
+| **OBLITERATED-IQ4\_NL** | 15.3 GB | a community fine-tune with the model's refusal directions removed |
+
+Strata never offers this build in the menu and never downloads it: it is a community source, and a file of that
+build on disk runs (the app's import list has the address). The Nix flake has it as a pinned input of its own:
+`nix build .#strata-obliterated` ([NIX.md](NIX.md)). Its routed experts are a mix of IQ4_NL and Q5_1: the AMD engine
+reads them as they are, the other backends convert the Q5_1 ones to their own types. The file has no chat template
+in it, so Strata uses the template it pins for the model.
+
 ```sh
 strata launch --family inkling-2-mini --model SQ-15
 ```

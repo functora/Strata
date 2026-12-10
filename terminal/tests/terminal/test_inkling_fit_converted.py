@@ -31,8 +31,21 @@ class ConvertedSize(unittest.TestCase):
 
     def test_cuda_and_no_backend_keep_the_file_size(self):
         for b in GGUF_BUILDS:
+            if "bodies_gb_by_backend" in F.BUILDS[b]:
+                continue                      # a build CUDA reads in another layout (the OBLITERATED one: its Q5_1 experts are repacked to SF4)
             for be in (None, "", "cuda", "cpu"):
                 self.assertEqual(F.bodies_gb_for(b, be), F.BUILDS[b]["bodies_gb"], (b, be))
+
+    def test_a_build_with_its_own_size_per_backend(self):
+        # the OBLITERATED file: HIP reads its Q5_1 down experts natively (the file's own layout), CUDA repacks them to SF4, Metal and SYCL transcode them to S_K
+        b = "OBLITERATED-IQ4_NL"
+        self.assertEqual(F.bodies_gb_for(b, None), F.BUILDS[b]["bodies_gb"])
+        self.assertEqual(F.bodies_gb_for(b, "hip"), 14.14)
+        self.assertEqual(F.bodies_gb_for(b, "cuda"), 13.76)
+        self.assertEqual(F.bodies_gb_for(b, "metal"), 14.03)
+        self.assertEqual(F.bodies_gb_for(b, "sycl"), 14.03)
+        for be in ("cuda", "metal", "sycl"):
+            self.assertLess(F.bodies_gb_for(b, be), F.bodies_gb_for(b, None), be)
 
     def test_strata_builds_are_never_converted(self):
         for b in ("SQ-10", "SQ-15", "SQ-20"):

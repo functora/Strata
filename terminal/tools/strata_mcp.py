@@ -1044,7 +1044,7 @@ class Strata:
 
     def inkling_size(self, family, model) -> dict | None:
         d = (getattr(self.setup_module(), "INKLING_FAMILIES", None) or {}).get(family)
-        known = {**d["models"], **d.get("legacy_models", {})} if d else {}
+        known = {**d["models"], **d.get("legacy_models", {}), **d.get("community_models", {})} if d else {}
         if model not in known:
             return None
         from strata_control import inkling_family, inkling_fit
@@ -1097,6 +1097,9 @@ class Strata:
             if own.get("legacy_models"):                # Inkling-2-Mini: a quant that is no longer offered stays in the list while it is installed (never deleted, never recommended)
                 have = {c.stem[len("strata-"):] for c in self.configs()}
                 out += [m for m in own["legacy_models"] if (own.get("tag", "") + m).lower() in have]
+            if own.get("community_models"):             # a community fine-tune: the same (listed while it is installed, never recommended, never downloaded)
+                have = {c.stem[len("strata-"):] for c in self.configs()}
+                out += [m for m in own["community_models"] if (own.get("tag", "") + m).lower() in have]
             return out
         return sorted((m for m in models if family in models[m].get("families", ("qwen", "swift"))),
                       key=lambda m: bool(models[m].get("experimental")))

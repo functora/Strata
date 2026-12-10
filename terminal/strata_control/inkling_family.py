@@ -85,6 +85,14 @@ GSQ_REPO = "ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF"                  # Apache-2
 GSQ_COMMIT = "357051619a8805c032e58a9976cea9bddb0832cd"                # head on 2026-11-26 (16:20 UTC)
 GSQ_IQ3S_FILE = "Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf"
 GSQ_IQ3S_PIN = (11_425_259_648, "8a3515374c3cd9b65a1677b17e805bb1e32df8e98756e5f0d2fe1837d62aa4cb")
+
+#: The OBLITERATED fine-tune of Inkling-2-Mini (Apache-2.0, not gated): the model with its refusal directions removed. One IQ4_NL GGUF, the same layout as the GSQ file
+#: (arch inkling2_loop, 24 physical blocks, 704 tensors), with Q5_1 down experts in the first six layers. Strata neither offers nor downloads it (the 0.2.23 lineup is
+#: fixed); the engine reads it, the planner places it, and the app's community import list has the repository.
+OBLITERATED_REPO = "OBLITERATUS/Inkling-2-Mini-OBLITERATED"
+OBLITERATED_COMMIT = "c36a0ec6815b53feb95be185bdab6fac0241bcc0"        # head on 2026-12-08
+OBLITERATED_FILE = "Inkling-2-Mini-OBLITERATED-v2e-IQ4_NL.gguf"
+OBLITERATED_PIN = (15_304_954_240, "94bc6170c525c67a679c49b01c596b3474ed2ebb1f5779ae1b70c0d74cf7ae84")
 #: The card's vision projector (llama.cpp's clip file). Strata's engine does not read it (pictures use the Vision shard); the pin is here so a copy that is already on disk is recognised.
 GSQ_MMPROJ_FILE = "mmproj-Inkling-2-Mini-BF16.gguf"
 GSQ_MMPROJ_PIN = (641_806_176, "4f8608d079a581c585b502b456630d935066e2382c53aa4b2aef0a231505b4ba")
@@ -92,6 +100,7 @@ GSQ_MMPROJ_PIN = (641_806_176, "4f8608d079a581c585b502b456630d935066e2382c53aa4b
 BUILD_CREDIT = {
     "GSQ-RCO-IQ3_S": "GSQ + RCO by IST Austria DASLab, Apache-2.0",
     "UD-Q4_K_XL": "Unsloth Dynamic quantization, Apache-2.0",
+    "OBLITERATED-IQ4_NL": "OBLITERATED by OBLITERATUS, Apache-2.0",
 }
 
 #: Unsloth Dynamic GGUF files as 0.2.22 pinned them (commit UNSLOTH_OLD_COMMIT; exact byte sizes & LFS SHA-256 digests). Since 0.2.23 only UD-Q4_K_XL is offered, from the refreshed
@@ -129,7 +138,11 @@ LEGACY_FILES = {
     **UNSLOTH_GGUF_FILES,
     GSQ_MMPROJ_FILE: GSQ_MMPROJ_PIN,
 }
-ALL_FILES = {**LEGACY_FILES, **FILES}
+#: Community files: never downloaded by Strata, but a copy that is on disk is recognised by its size and hash (the app's import list has the repository).
+COMMUNITY_FILES = {
+    OBLITERATED_FILE: OBLITERATED_PIN,
+}
+ALL_FILES = {**LEGACY_FILES, **FILES, **COMMUNITY_FILES}
 #: DSpark's old drafter file (0.2.22 fetched it beside a GGUF): the ORIGINAL checkpoint file of Thinking Machines (Apache-2.0), pinned to the commit of the upload.
 #: BF16, 635,801,416 bytes. NOT fetched since 0.2.23 (DFlash 2 is the only drafter); the pin stays so that a copy an install already has is recognised and kept, and
 #: its sources stay so that `drafter_sources` keeps answering. An old run config that passes it with `--dspark` still starts (see serve/inkling_kind.py).
@@ -204,6 +217,11 @@ LEGACY_BUILD_ABOUT = {
     "UD-IQ1_M": "Unsloth Dynamic ~1.7-bit GGUF (no longer offered; an install that has it keeps working)",
     "UD-IQ1_S": "Unsloth Dynamic ~1.5-bit GGUF (no longer offered; an install that has it keeps working)",
 }
+#: Community fine-tunes: never offered and never downloaded, but the engine reads them and the planner places them. A file that is on disk runs; the lists show it
+#: as installed, "not offered" (their text below is what such a row says).
+COMMUNITY_BUILD_ABOUT = {
+    "OBLITERATED-IQ4_NL": "OBLITERATED IQ4_NL GGUF (15.3 GB), the community fine-tune with the refusal directions removed (not offered; a file that is already on disk runs)",
+}
 
 
 def is_gguf_build(build: str | None) -> bool:
@@ -216,7 +234,7 @@ def is_offered(build: str | None) -> bool:
 
 
 def about_of(build: str) -> str:
-    return BUILD_ABOUT.get(build) or LEGACY_BUILD_ABOUT.get(build) or ""
+    return BUILD_ABOUT.get(build) or LEGACY_BUILD_ABOUT.get(build) or COMMUNITY_BUILD_ABOUT.get(build) or ""
 
 
 def build_file(build: str) -> str:
@@ -253,14 +271,15 @@ ALT_GGUF_FILES = {
 
 
 def _pin_of(name: str) -> tuple[int, str | None] | None:
-    return FILES.get(name) or TOKENIZER_FILES.get(name) or DRAFTER_FILES.get(name) or LEGACY_FILES.get(name)
+    return FILES.get(name) or TOKENIZER_FILES.get(name) or DRAFTER_FILES.get(name) or LEGACY_FILES.get(name) or COMMUNITY_FILES.get(name)
 
 
 def pins_for(name: str) -> list[tuple[int, str | None]]:
     """Every (bytes, sha256) a file of this name may have: the current pin first, then the pins an older Strata wrote or Unsloth re-uploaded (a file in
     either layout is accepted, so an install that has the old one keeps it)."""
     out = []
-    for got in (FILES.get(name) or TOKENIZER_FILES.get(name) or DRAFTER_FILES.get(name), LEGACY_FILES.get(name), ALT_GGUF_FILES.get(name)):
+    for got in (FILES.get(name) or TOKENIZER_FILES.get(name) or DRAFTER_FILES.get(name), LEGACY_FILES.get(name), ALT_GGUF_FILES.get(name),
+                COMMUNITY_FILES.get(name)):
         if got and got not in out:
             out.append(got)
     if name == DFLASH2_FILE and DFLASH2_Q_PIN not in out:
@@ -332,6 +351,7 @@ SOURCES_FILE = Path(__file__).resolve().parents[1] / "data" / "inkling-sources.j
 SOURCE_ENV = "STRATA_INKLING_SOURCE"
 GGUF_SOURCE_ENV = "STRATA_INKLING_GGUF_SOURCE"
 GSQ_SOURCE_ENV = "STRATA_INKLING_GSQ_SOURCE"
+OBLITERATED_SOURCE_ENV = "STRATA_INKLING_OBLITERATED_SOURCE"
 
 
 def _is_commit(text: str) -> bool:
@@ -400,6 +420,18 @@ def gsq_sources(env: dict | None = None, cfg: dict | None = None, shipped: Path 
     return out + _shipped("gsq_sources", {"kind": "http", "base": hf_base(GSQ_REPO, GSQ_COMMIT)}, shipped)
 
 
+def obliterated_sources(env: dict | None = None, cfg: dict | None = None, shipped: Path | None = None) -> list[dict]:
+    """Download sources for the OBLITERATED GGUF: config `inkling_obliterated_source`, env STRATA_INKLING_OBLITERATED_SOURCE, STRATA_INKLING_SOURCE (a local mirror of
+    everything), then the pinned OBLITERATUS commit (OBLITERATED_COMMIT)."""
+    env = os.environ if env is None else env
+    out = _normalise((cfg or {}).get("inkling_obliterated_source"))
+    if env.get(OBLITERATED_SOURCE_ENV):
+        out += _normalise(env[OBLITERATED_SOURCE_ENV])
+    if env.get(SOURCE_ENV):
+        out += _normalise(env[SOURCE_ENV])
+    return out + _shipped("obliterated_sources", {"kind": "http", "base": hf_base(OBLITERATED_REPO, OBLITERATED_COMMIT)}, shipped)
+
+
 DRAFTER_SOURCE_ENV = "STRATA_INKLING_DRAFTER_SOURCE"
 
 
@@ -425,6 +457,8 @@ def sources_for(name: str, env: dict | None = None, cfg: dict | None = None, shi
         return drafter_sources(env=env, cfg=cfg)
     if name in (GSQ_IQ3S_FILE, GSQ_MMPROJ_FILE):
         return gsq_sources(env=env, cfg=cfg, shipped=shipped)
+    if name in COMMUNITY_FILES:
+        return obliterated_sources(env=env, cfg=cfg, shipped=shipped)
     if name in UNSLOTH_GGUF_FILES and name != UNSLOTH_OFFERED_FILE:      # a quant that is no longer offered: its 0.2.22 commit (a file that is already there is checked against it)
         return [s if s.get("base") != hf_base(UNSLOTH_REPO, UNSLOTH_COMMIT) else {**s, "base": hf_base(UNSLOTH_REPO, UNSLOTH_OLD_COMMIT)}
                 for s in gguf_sources(env=env, cfg=cfg, shipped=shipped)]

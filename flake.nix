@@ -16,7 +16,7 @@
     # numpy 2.5.4, regex 2026.9.29 and tqdm 4.70.0 are one step newer than the pins).
     llamacppNixpkgs.url = "github:NixOS/nixpkgs/c555305170f8bdcc9d420912c04cdf3d6d61d08c";
     # The model Strata serves.  One file, pinned by its hash in flake.lock: the same bytes on every machine.
-    # Another file: nix build .#strata --override-input model /path/to/other.gguf
+    # Another file: nix build .#strata --override-input model /path/to/folder/with/the/model.gguf
     model = {
       url = "https://huggingface.co/ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF/resolve/357051619a8805c032e58a9976cea9bddb0832cd/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf";
       flake = false;
@@ -26,10 +26,25 @@
       url = "https://huggingface.co/strata-engine/Inkling-2-Mini-Strata/resolve/5623ceb47d7a01db827460ce1c23e7818a75661b/Inkling-2-Mini-Vision-v2.strata";
       flake = false;
     };
+    # The chat template of Inkling-2-Mini.  The GSQ file carries it inside the GGUF; some community
+    # checkpoints (the OBLITERATED one) do not, so the template is pinned here as well: the same file
+    # the setup downloads beside a model (6,868 bytes, byte for byte the one inside the GSQ file).
+    chat-template = {
+      url = "https://huggingface.co/strata-engine/Inkling-2-Mini-Strata/resolve/5623ceb47d7a01db827460ce1c23e7818a75661b/chat_template.jinja";
+      flake = false;
+    };
+    # The OBLITERATED fine-tune of Inkling-2-Mini (Apache-2.0, not gated): a community checkpoint with
+    # the model's refusal directions removed.  Pinned like the model; nix build .#strata-obliterated.
+    model-obliterated = {
+      url = "https://huggingface.co/OBLITERATUS/Inkling-2-Mini-OBLITERATED/resolve/c36a0ec6815b53feb95be185bdab6fac0241bcc0/Inkling-2-Mini-OBLITERATED-v2e-IQ4_NL.gguf";
+      flake = false;
+    };
   };
 
-  outputs = { nixpkgs, llamacpp, llamacppNixpkgs, model, vision, self, ... }:
+  outputs = inputs@{ nixpkgs, llamacpp, llamacppNixpkgs, model, vision, self, ... }:
     let
+      chatTemplate = inputs."chat-template";
+      modelObliterated = inputs."model-obliterated";
       systems = [ "x86_64-linux" "aarch64-linux" ];
       # The AMD engine (the ROCm 5.7 toolchain) is x86_64 only: a card like the RX 570 runs there.
       amdSystems = [ "x86_64-linux" ];
@@ -118,7 +133,7 @@
         in
         if matched == null then "model" else builtins.head matched;
       inputFile = input: name:
-        if builtins.readFileType input != "directory" then { path = input; name = name; }
+        if builtins.readFileType input != "directory" then { path = toString input; name = name; }
         else
           let
             names = builtins.attrNames (builtins.readDir input);
@@ -227,14 +242,31 @@
             terminalSrc = import ./nix/terminal-source.nix { lib = pkgs.lib; };
             modelInput = inputFile model (inputName "model");
             visionInput = inputFile vision (inputName "vision");
+            chatTemplateInput = inputFile chatTemplate (inputName "chat-template");
+            obliteratedInput = inputFile modelObliterated (inputName "model-obliterated");
             tokenizer = import ./nix/tokenizer.nix {
               inherit pkgs python engine;
               model = modelInput.path;
+              chatTemplate = chatTemplateInput.path;
+            };
+            obliteratedTokenizer = import ./nix/tokenizer.nix {
+              inherit pkgs python engine;
+              model = obliteratedInput.path;
+              chatTemplate = chatTemplateInput.path;
             };
             strata = import ./nix/strata.nix {
               inherit pkgs python engine tokenizer terminalSrc;
               model = modelInput.path;
               modelName = modelInput.name;
+              vision = visionInput.path;
+              visionName = visionInput.name;
+              rocmLib = "${rocm}/lib";
+            };
+            strataObliterated = import ./nix/strata.nix {
+              inherit pkgs python engine terminalSrc;
+              tokenizer = obliteratedTokenizer;
+              model = obliteratedInput.path;
+              modelName = obliteratedInput.name;
               vision = visionInput.path;
               visionName = visionInput.name;
               rocmLib = "${rocm}/lib";
@@ -249,10 +281,21 @@
             strata-terminal = python.runtime;
             # The model's tokenizer, exported from the model file at build time.
             strata-tokenizer = tokenizer;
-            # The model file itself (the `model` input), as a package.
-            strata-model = pkgs.runCommand "strata-model" { } "cp ${modelInput.path} $out";
+            # The model file itself (the `model` input), as it lies in the store: the input is the file,
+            # so it is not copied a second time (the link points into the store).
+            strata-model = pkgs.runCommand "strata-model" { } ''
+              mkdir -p $out
+              ln -s ${modelInput.path} $out/${modelInput.name}
+            '';
             # The Terminal, the engine, the tokenizer and the model: `nix run .` serves the pinned model.
             strata = strata;
+            # The same, with the OBLITERATED checkpoint (the `model-obliterated` input) instead.
+            strata-obliterated = strataObliterated;
+            # The OBLITERATED model file itself (the `model-obliterated` input).
+            strata-model-obliterated = pkgs.runCommand "strata-model-obliterated" { } ''
+              mkdir -p $out
+              ln -s ${obliteratedInput.path} $out/${obliteratedInput.name}
+            '';
             default = strata;
           })
       );
@@ -293,6 +336,12 @@
             type = "app";
             program = "${self.packages.${system}.strata}/bin/strata";
             meta.description = "Strata: the server with the pinned model (the Terminal, the engine and the model from the store)";
+          };
+          # nix run .#obliterated starts the server with the pinned OBLITERATED checkpoint.
+          obliterated = {
+            type = "app";
+            program = "${self.packages.${system}.strata-obliterated}/bin/strata";
+            meta.description = "Strata: the server with the pinned OBLITERATED model (the Terminal, the engine and the model from the store)";
           };
         }
       );

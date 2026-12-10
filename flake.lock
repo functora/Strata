@@ -1,5 +1,17 @@
 {
   "nodes": {
+    "chat-template": {
+      "flake": false,
+      "locked": {
+        "narHash": "sha256-Dts2NyRCumYOXAJZwENqHC4sgEX3LA1L7l8eME9/cnw=",
+        "type": "file",
+        "url": "https://huggingface.co/strata-engine/Inkling-2-Mini-Strata/resolve/5623ceb47d7a01db827460ce1c23e7818a75661b/chat_template.jinja"
+      },
+      "original": {
+        "type": "file",
+        "url": "https://huggingface.co/strata-engine/Inkling-2-Mini-Strata/resolve/5623ceb47d7a01db827460ce1c23e7818a75661b/chat_template.jinja"
+      }
+    },
     "flake-parts": {
       "inputs": {
         "nixpkgs-lib": "nixpkgs-lib"
@@ -66,6 +78,18 @@
         "url": "https://huggingface.co/ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF/resolve/357051619a8805c032e58a9976cea9bddb0832cd/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf"
       }
     },
+    "model-obliterated": {
+      "flake": false,
+      "locked": {
+        "narHash": "sha256-xTeSdLVy7JGux02P1GuO1x92/DPIBCn7u6n0TQKZ3QI=",
+        "type": "file",
+        "url": "https://huggingface.co/OBLITERATUS/Inkling-2-Mini-OBLITERATED/resolve/c36a0ec6815b53feb95be185bdab6fac0241bcc0/Inkling-2-Mini-OBLITERATED-v2e-IQ4_NL.gguf"
+      },
+      "original": {
+        "type": "file",
+        "url": "https://huggingface.co/OBLITERATUS/Inkling-2-Mini-OBLITERATED/resolve/c36a0ec6815b53feb95be185bdab6fac0241bcc0/Inkling-2-Mini-OBLITERATED-v2e-IQ4_NL.gguf"
+      }
+    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1796087880,
@@ -115,9 +139,11 @@
     },
     "root": {
       "inputs": {
+        "chat-template": "chat-template",
         "llamacpp": "llamacpp",
         "llamacppNixpkgs": "llamacppNixpkgs",
         "model": "model",
+        "model-obliterated": "model-obliterated",
         "nixpkgs": "nixpkgs_2",
         "vision": "vision"
       }

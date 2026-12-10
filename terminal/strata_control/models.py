@@ -355,6 +355,8 @@ def _inkling_build_for_bytes(total_bytes: int, name: str = "") -> str:
         return "SQ-15"
     if "sq-10" in low or "sq_10" in low:
         return "SQ-10"
+    if "obliterated" in low:                          # the community fine-tune (OBLITERATUS/Inkling-2-Mini-OBLITERATED): its own build
+        return "OBLITERATED-IQ4_NL"
     from strata_control import inkling_fit
     for b in inkling_fit.GGUF_ORDER:                    # every GGUF build the engine reads: the offered ones and the quants that are no longer offered
         if b.lower() in low:

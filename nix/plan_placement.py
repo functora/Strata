@@ -8,8 +8,9 @@ every token (0.9 tok/s against 7.5 tok/s with the plan's caps on an RX 570).
 
     python plan_placement.py TERMINAL CONFIG_IN CONFIG_OUT STATE
 
-The config in the store is read, the plan's caps are added to the engine's arguments, the state folder
-is filled in and the result is written to the config out (the state folder: the store is read-only).
+The config in the store is read, the plan's caps are added to the engine's arguments, the working folder and
+the log are made absolute under the state folder and the result is written to the config out (the state
+folder: the store is read-only).
 """
 from __future__ import annotations
 
@@ -75,17 +76,28 @@ def plan_flags(terminal: Path, path: Path, context: int) -> list[str]:
     return setup.inkling_expert_flags(placed, ram_free_gib=extra.get("ram_free_gib"), backend="hip")
 
 
+def state_paths(config: dict, state: Path) -> dict:
+    """The config with its working folder and its log under the state folder.
+
+    The run config in the store names them relative (the store cannot name the writable state
+    folder, and the wrapper starts the server there): they are made absolute here, so the config
+    does not depend on the folder the server was started in.
+    """
+    resolved = dict(config)
+    for key in ("cwd", "log"):
+        value = resolved.get(key)
+        if isinstance(value, str) and value and not Path(value).is_absolute():
+            resolved[key] = str((state / value).resolve())
+    return resolved
+
+
 def with_plan(config: dict, flags: list[str], state: Path) -> dict:
-    """The run config with the plan's caps and the state folder filled in."""
-    planned = dict(config)
+    """The run config with the plan's caps and its paths under the state folder."""
+    planned = state_paths(config, state)
     args = [str(arg) for arg in (planned.get("args") or [])]
     if flags:
         args += flags
     planned["args"] = args
-    for key in ("cwd", "log"):
-        value = planned.get(key)
-        if isinstance(value, str) and "__STATE__" in value:
-            planned[key] = value.replace("__STATE__", str(state))
     return planned
 
 

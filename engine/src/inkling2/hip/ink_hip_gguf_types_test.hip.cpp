@@ -2,7 +2,7 @@
 // k_gguf_linear_fdot2 that all HIP GGUF_RAW paths share) against two independent CPU readings of the formats:
 //   (1) a reference written from the GGUF block specs, with the codebooks of strata-quant-common.h (host tables, not the device copies),
 //   (2) strata::quant::dequant_row (the engine's CPU path).
-// Types: the six GSQ-RCO types (IQ2_XXS 16, IQ2_XS 17, IQ2_S 22, IQ3_S 21, IQ1_S 19, Q2_0 42) plus controls (IQ3_XXS 18, IQ4_NL 20, IQ4_XS 23, Q4_0 2, Q8_0 8,
+// Types: the six GSQ-RCO types (IQ2_XXS 16, IQ2_XS 17, IQ2_S 22, IQ3_S 21, IQ1_S 19, Q2_0 42) plus controls (IQ3_XXS 18, IQ4_NL 20, IQ4_XS 23, Q4_0 2, Q5_1 7, Q8_0 8,
 // Q2_K 10, Q3_K 11, Q4_K 12, Q5_K 13, Q6_K 14; the controls against dequant_row only).
 // Decode test: every 8-value group of every row, device fp16 against the reference (tolerance: one fp16 rounding step).
 // Dot test: k_gguf_linear_fdot2 (M = 1 and 4, gate/up and down path) against the double-precision dot of the spec weights with the same fp16 activations.
@@ -54,14 +54,14 @@ struct Tabs {
 
 static size_t blk_bytes(int t) {
     switch (t) { case 16: return 66; case 17: return 74; case 22: return 82; case 21: return 110; case 19: return 50; case 18: return 98; case 42: return 18; case 20: return 18;
-                 case 23: return 136; case 2: return 18; case 8: return 34; case 10: return 84; case 11: return 110; case 12: return 144; case 13: return 176; case 14: return 210; }
+                 case 23: return 136; case 2: return 18; case 7: return 24; case 8: return 34; case 10: return 84; case 11: return 110; case 12: return 144; case 13: return 176; case 14: return 210; }
     return 0;
 }
-static int blk_elems(int t) { return t == 42 ? 64 : ((t == 20 || t == 2 || t == 8) ? 32 : 256); }
-static bool has_spec(int t) { return t == 16 || t == 17 || t == 22 || t == 21 || t == 19 || t == 18 || t == 42 || t == 20; }
+static int blk_elems(int t) { return t == 42 ? 64 : ((t == 20 || t == 2 || t == 7 || t == 8) ? 32 : 256); }
+static bool has_spec(int t) { return t == 16 || t == 17 || t == 22 || t == 21 || t == 19 || t == 18 || t == 42 || t == 20 || t == 7; }
 static const char* tname(int t) {
     switch (t) { case 16: return "IQ2_XXS"; case 17: return "IQ2_XS"; case 22: return "IQ2_S"; case 21: return "IQ3_S"; case 19: return "IQ1_S"; case 18: return "IQ3_XXS"; case 42: return "Q2_0";
-                 case 20: return "IQ4_NL"; case 23: return "IQ4_XS"; case 2: return "Q4_0"; case 8: return "Q8_0"; case 10: return "Q2_K"; case 11: return "Q3_K"; case 12: return "Q4_K";
+                 case 20: return "IQ4_NL"; case 23: return "IQ4_XS"; case 2: return "Q4_0"; case 7: return "Q5_1"; case 8: return "Q8_0"; case 10: return "Q2_K"; case 11: return "Q3_K"; case 12: return "Q4_K";
                  case 13: return "Q5_K"; case 14: return "Q6_K"; }
     return "?";
 }
@@ -147,6 +147,16 @@ static void ref_row(int t, const uint8_t* src, int K, const Tabs& T, double* y) 
         } else if (t == 20) {
             static const int lut[16] = {-127, -104, -83, -65, -49, -35, -22, -10, 1, 13, 25, 38, 53, 69, 89, 113};
             for (int j = 0; j < 16; ++j) { o[j] = d * lut[b[2 + j] & 15]; o[j + 16] = d * lut[b[2 + j] >> 4]; }
+        } else if (t == 7) {
+            uint32_t qh; std::memcpy(&qh, b + 4, 4);
+            uint16_t mh; std::memcpy(&mh, b + 2, 2);
+            const double m = h_f16(mh);
+            for (int j = 0; j < 16; ++j) {
+                const int lo = (b[8 + j] & 15) | (int)(((qh >> j) & 1u) << 4);
+                const int hi = (b[8 + j] >> 4) | (int)(((qh >> (j + 16)) & 1u) << 4);
+                o[j] = (double)lo * d + m;
+                o[j + 16] = (double)hi * d + m;
+            }
         }
     }
 }
@@ -172,7 +182,7 @@ static void make_rows(int t, int K, int N, std::mt19937& rng, std::vector<uint8_
             if (t == 42 && (rng() & 1)) s = -s;   // Q2_0 scale is signed
             const uint16_t h = f16_bits(s);
             std::memcpy(&w[(size_t)r * rb + i * bb], &h, 2);
-            if (t == 12 || t == 13) { const uint16_t h2 = f16_bits(dsc(rng)); std::memcpy(&w[(size_t)r * rb + i * bb + 2], &h2, 2); }   // dmin
+            if (t == 12 || t == 13 || t == 7) { const uint16_t h2 = f16_bits(dsc(rng)); std::memcpy(&w[(size_t)r * rb + i * bb + 2], &h2, 2); }   // dmin (Q4_K/Q5_K) / m (Q5_1)
             if (t == 10) { const uint16_t h2 = f16_bits(s); std::memcpy(&w[(size_t)r * rb + i * bb + 80], &h2, 2); const uint16_t h3 = f16_bits(dsc(rng)); std::memcpy(&w[(size_t)r * rb + i * bb + 82], &h3, 2); }
             if (t == 11) { const uint16_t h2 = f16_bits(s); std::memcpy(&w[(size_t)r * rb + i * bb + 108], &h2, 2); }
             if (t == 14) { const uint16_t h2 = f16_bits(s); std::memcpy(&w[(size_t)r * rb + i * bb + 208], &h2, 2); }
@@ -182,7 +192,7 @@ static void make_rows(int t, int K, int N, std::mt19937& rng, std::vector<uint8_
 
 static int run_type(int t, const Tabs& T, std::mt19937& rng) {
     const int N = 96, M = 4;
-    const int K = (t == 42 || t == 20 || t == 8 || t == 2) ? 1152 : 2304;
+    const int K = (t == 42 || t == 20 || t == 8 || t == 2 || t == 7) ? 1152 : 2304;
     std::vector<uint8_t> w; size_t rb;
     make_rows(t, K, N, rng, w, rb);
     // reference rows
@@ -461,7 +471,7 @@ int main(int argc, char** argv) {
     T.g3xxs.assign(iq3xxs_grid, iq3xxs_grid + 256);
     std::mt19937 rng(20261126);
     int fails = 0;
-    const int types[] = {16, 17, 22, 21, 19, 18, 42, 20, 23, 2, 8, 10, 11, 12, 13, 14};
+    const int types[] = {16, 17, 22, 21, 19, 18, 42, 20, 23, 2, 7, 8, 10, 11, 12, 13, 14};
     for (int t : types) fails += run_type(t, T, rng);
     if (fails == 0) std::printf("ALL HIP GGUF TYPE TESTS PASSED\n");
     else            std::printf("FAILED: %d\n", fails);

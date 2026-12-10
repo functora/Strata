@@ -44,7 +44,7 @@ static_assert(sizeof(HipGgufExpertHeader) == 32, "HipGgufExpertHeader must be 32
 
 __host__ __device__ inline bool gguf_type_has_hip_kernel(uint32_t t) noexcept {
     switch (t) {
-        case 0: case 1: case 2: case 8:
+        case 0: case 1: case 2: case 7: case 8:
         case 10: case 11: case 12: case 13: case 14:
         case 18: case 20: case 23: case 30: case 39:
         case 16: case 17: case 19: case 21: case 22: case 42:   // GSQ-RCO types (ink_hip_iq_codecs.hip.h)
@@ -60,6 +60,7 @@ __host__ __device__ inline size_t hip_gguf_row_bytes(uint32_t t, int K) noexcept
         case 13: return static_cast<size_t>(K >> 8) * 176u;
         case 14: return static_cast<size_t>(K >> 8) * 210u;
         case 8:  return static_cast<size_t>(K >> 5) * 34u;
+        case 7:  return static_cast<size_t>(K >> 5) * 24u;
         case 23: return static_cast<size_t>(K >> 8) * 136u;
         case 18: return static_cast<size_t>(K >> 8) * 98u;
         case 20:
@@ -258,6 +259,26 @@ __device__ __forceinline__ uint4 hip_gguf_decode_8_f16(uint32_t t, const uint8_t
         const uint32_t qsh = (in32 < 16) ? 0u : 4u;
 #pragma unroll
         for (int k = 0; k < 8; ++k) w[k] = (static_cast<float>((qp[k] >> qsh) & 15u) - 8.0f) * d;
+    } else if (t == 7u) {  // Q5_1: 32 elems = 24 B (d, m fp16; qh[4]; qs[16]); value = q*d + m
+        const int b = col >> 5, in32 = col & 31;
+        const uint8_t* blk = row + static_cast<size_t>(b) * 24u;
+        const float d = ld_fp16_as_f32(blk);
+        const float m = ld_fp16_as_f32(blk + 2);
+        const uint32_t qh = static_cast<uint32_t>(blk[4]) | (static_cast<uint32_t>(blk[5]) << 8)
+                           | (static_cast<uint32_t>(blk[6]) << 16) | (static_cast<uint32_t>(blk[7]) << 24);
+        const int j0 = in32 & 15;                     // the 8 values lie in one half of the block
+        const bool upper = in32 >= 16;                // the second half (values j+16)
+        const uint8_t* qp = blk + 8 + j0;
+        const uint32_t qsh = upper ? 4u : 0u;         // the high nibble of qs[j] holds the second half
+        const uint32_t hsh = upper ? 16u : 0u;        // the 5th bit of the second half sits 16 bits higher in qh
+        const float dl = d * ext_scale;
+        const float ml = m * ext_scale;
+#pragma unroll
+        for (int k = 0; k < 8; ++k) {
+            const uint32_t q = (static_cast<uint32_t>(qp[k]) >> qsh) & 15u;
+            const uint32_t hb = (qh >> (static_cast<uint32_t>(j0 + k) + hsh)) & 1u;
+            w[k] = static_cast<float>(q | (hb << 4)) * dl + ml;
+        }
     } else if (t == 11u) {  // Q3_K: 256 elems = 110 B
         const int b = col >> 8, idx = col & 255;
         const uint8_t* blk = row + static_cast<size_t>(b) * 110u;

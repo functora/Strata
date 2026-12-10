@@ -27,6 +27,7 @@ import setup  # noqa: E402
 
 OFFERED = ("SQ-20", "SQ-15", "SQ-10", "GSQ-RCO-IQ3_S", "UD-Q4_K_XL")
 LEGACY = ("UD-Q8_K_XL", "UD-Q4_K_M", "UD-IQ4_XS", "UD-Q3_K_XL", "UD-IQ3_XXS", "UD-Q2_K_XL", "UD-IQ2_XXS", "UD-IQ1_M", "UD-IQ1_S")
+COMMUNITY = ("OBLITERATED-IQ4_NL",)
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
 
 
@@ -129,12 +130,14 @@ class Pins(unittest.TestCase):
         self.assertEqual(len(F.sources(env={})), 1)
         self.assertEqual(len(F.gguf_sources(env={})), 1)
         self.assertEqual(len(F.gsq_sources(env={})), 1)
+        self.assertEqual(len(F.obliterated_sources(env={})), 1)
 
     def test_a_mirror_still_wins_for_every_file(self):
         env = {F.SOURCE_ENV: "https://example.org/mirror"}
-        for name in (F.SQ20_FILE, F.GSQ_IQ3S_FILE, F.UNSLOTH_OFFERED_FILE):
+        for name in (F.SQ20_FILE, F.GSQ_IQ3S_FILE, F.UNSLOTH_OFFERED_FILE, F.OBLITERATED_FILE):
             self.assertEqual(F.sources_for(name, env=env)[0]["base"], "https://example.org/mirror", name)
         self.assertEqual(F.sources_for(F.GSQ_IQ3S_FILE, env={F.GSQ_SOURCE_ENV: "https://example.org/g"})[0]["base"], "https://example.org/g")
+        self.assertEqual(F.sources_for(F.OBLITERATED_FILE, env={F.OBLITERATED_SOURCE_ENV: "https://example.org/o"})[0]["base"], "https://example.org/o")
 
     def test_credit_and_licences(self):
         self.assertEqual(F.BUILD_CREDIT["GSQ-RCO-IQ3_S"], "GSQ + RCO by IST Austria DASLab, Apache-2.0")
@@ -144,6 +147,93 @@ class Pins(unittest.TestCase):
             self.assertTrue(F.BUILD_ABOUT[b], b)
             self.assertNotIn("DSpark", F.BUILD_ABOUT[b], b)
             self.assertIn("DFlash 2", F.BUILD_ABOUT[b], b)
+
+
+class Obliterated(unittest.TestCase):
+    """The OBLITERATED fine-tune (OBLITERATUS/Inkling-2-Mini-OBLITERATED): known to the engine, the planner and the import list, never offered and never downloaded."""
+
+    def test_the_file_is_the_one_at_the_pinned_commit(self):
+        self.assertEqual(F.OBLITERATED_FILE, "Inkling-2-Mini-OBLITERATED-v2e-IQ4_NL.gguf")
+        self.assertEqual(F.OBLITERATED_PIN, (15_304_954_240, "94bc6170c525c67a679c49b01c596b3474ed2ebb1f5779ae1b70c0d74cf7ae84"))
+        self.assertTrue(HEX40.match(F.OBLITERATED_COMMIT))
+        self.assertEqual(F.OBLITERATED_REPO, "OBLITERATUS/Inkling-2-Mini-OBLITERATED")
+        self.assertEqual(F.pins_for(F.OBLITERATED_FILE), [F.OBLITERATED_PIN])
+        self.assertEqual(F.size_of(F.OBLITERATED_FILE), 15_304_954_240)
+        self.assertEqual(F.sha256_of(F.OBLITERATED_FILE), F.OBLITERATED_PIN[1])
+        self.assertEqual(F.urls_for(F.OBLITERATED_FILE, F.sources_for(F.OBLITERATED_FILE, env={})[0]),
+                         [f"https://huggingface.co/{F.OBLITERATED_REPO}/resolve/{F.OBLITERATED_COMMIT}/{F.OBLITERATED_FILE}"])
+
+    def test_the_planner_figures_come_from_the_files_header(self):
+        # read from the GGUF header at the pinned commit (704 tensors): routed experts 14,141,620,224 B, IQ4_NL gate/up everywhere, Q5_1 down in the first six layers
+        b = T.BUILDS["OBLITERATED-IQ4_NL"]
+        self.assertEqual(b["file"], F.OBLITERATED_FILE)
+        self.assertEqual(b["format"], "gguf")
+        self.assertEqual(b["bodies_gb"], 14.14)
+        self.assertEqual(b["file_gb"], 15.30)
+        self.assertEqual(b["footprint_gb"], 15.30)
+        self.assertEqual(b["expert_elems_e9"], {"IQ4_NL": 22.423, "Q5_1": 2.038})
+        self.assertAlmostEqual(sum(b["expert_elems_e9"].values()), 24.46, delta=0.05)         # the same 24.46e9 expert weights as every other build
+        self.assertEqual(b["dense_gb"], 2.45)
+
+    def test_the_experts_take_the_size_of_each_backends_own_layout(self):
+        # HIP reads Q5_1 natively (the file's own layout), CUDA repacks those experts to SF4, Metal and SYCL transcode them to S_K
+        self.assertEqual(T.bodies_gb_for("OBLITERATED-IQ4_NL", "hip"), 14.14)
+        self.assertEqual(T.bodies_gb_for("OBLITERATED-IQ4_NL", "cuda"), 13.76)
+        self.assertEqual(T.bodies_gb_for("OBLITERATED-IQ4_NL", "metal"), 14.03)
+        self.assertEqual(T.bodies_gb_for("OBLITERATED-IQ4_NL", "sycl"), 14.03)
+        self.assertEqual(T.bodies_gb_for("OBLITERATED-IQ4_NL"), 14.14)                          # an unknown backend: the file's own size (the largest)
+
+    def test_it_is_known_but_never_offered(self):
+        self.assertEqual(T.COMMUNITY_ORDER, COMMUNITY)
+        self.assertIn("OBLITERATED-IQ4_NL", T.GGUF_ORDER)
+        self.assertNotIn("OBLITERATED-IQ4_NL", T.ORDER)
+        self.assertNotIn("OBLITERATED-IQ4_NL", T.LEGACY_ORDER)
+        self.assertFalse(F.is_offered("OBLITERATED-IQ4_NL"))
+        self.assertTrue(F.is_gguf_build("OBLITERATED-IQ4_NL"))
+        self.assertTrue(F.about_of("OBLITERATED-IQ4_NL"))
+        self.assertEqual(tuple(setup.INKLING_FAMILIES[F.FAMILY]["community_models"]), COMMUNITY)
+        self.assertNotIn("OBLITERATED-IQ4_NL", setup.INKLING_FAMILIES[F.FAMILY]["models"])
+        self.assertIn("OBLITERATED-IQ4_NL", setup.sizes_of_family(setup.INKLING_FAMILIES[F.FAMILY]))
+        self.assertEqual([r["build"] for r in T.rows(24, 64, False)], list(OFFERED))
+        self.assertNotIn("OBLITERATED-IQ4_NL", [b for b, _ in setup.inkling_menu_lines(24.0, 64.0, False)])
+        for vram, ram in ((4, 16), (8, 32), (12, 64), (16, 32), (24, 64), (48, 128)):
+            self.assertIn(T.recommend(vram, ram, False)["build"], T.STRATA_ORDER)
+
+    def test_the_planner_places_it_on_a_small_card(self):
+        # a 4 GiB RX 570 with 47 GiB of RAM: the experts do not fit in the card, they sit in RAM
+        p = T.place("OBLITERATED-IQ4_NL", 3.56, 46.8, False, 32768, False, backend="hip")
+        self.assertEqual(p["vram_gb"], 0.0)
+        self.assertGreater(p["ram_gb"], 13.0)
+        self.assertEqual(p["ssd_gb"], 0.0)
+        self.assertAlmostEqual(round(p["vram_gb"] + p["ram_gb"] + p["ssd_gb"], 2), 14.14, delta=0.05)
+
+    def test_the_import_list_has_the_repository(self):
+        community = setup.INKLING_COMMUNITY_SOURCES["obliterated"]
+        self.assertEqual(community["repo"], F.OBLITERATED_REPO)
+        self.assertEqual(community["format"], "gguf")
+        self.assertEqual(community["arch"], "inkling2_loop")
+        self.assertFalse(community["recommended_default"])
+        self.assertEqual(list(community["models"]), ["OBLITERATED-IQ4_NL"])
+        self.assertEqual(community["sha256"], {F.OBLITERATED_FILE: F.OBLITERATED_PIN})
+        self.assertEqual(community["dflash2"], F.DFLASH2_FILE)
+
+    def test_the_file_name_finds_the_build(self):
+        from strata_control import models
+        f = models._inkling_build_for_bytes
+        self.assertEqual(f(15_304_954_240, "Inkling-2-Mini-OBLITERATED-v2e-IQ4_NL.gguf"), "OBLITERATED-IQ4_NL")
+        self.assertEqual(f(15_304_954_240, "Inkling-2-Mini-OBLITERATED-v2e-IQ4_NL.gguf".lower()), "OBLITERATED-IQ4_NL")
+
+    def test_a_download_of_it_is_refused_with_the_repository(self):
+        a = argparse.Namespace(model="OBLITERATED-IQ4_NL", gguf_dir=None, models_dir=tempfile.gettempdir(), vision="no", drafter=None, yes=True, backend=None, context=32768,
+                               gpu=None, no_start=True, host=None, api_key=None, browser=None, port=8080)
+        said = []
+        with mock.patch.object(setup, "inkling_folder", return_value=Path(tempfile.mkdtemp())), \
+                mock.patch.object(setup, "data_folder_for", return_value=(Path(tempfile.mkdtemp()), "explicit")), \
+                mock.patch.object(setup, "inkling_pc", return_value=(12.0, 32.0, False, False, None)), \
+                mock.patch.object(setup, "fail", side_effect=lambda m, h=None, **k: (said.append(str(m) + " " + str(h)), (_ for _ in ()).throw(SystemExit(1)))[1]):
+            with self.assertRaises(SystemExit):
+                setup.install_inkling2(a, F.FAMILY, {"index": 0, "name": "x", "vram_gb": 12.0}, False, False, None, False, 8080, 32.0, None)
+        self.assertTrue(any("OBLITERATED-IQ4_NL is a community file" in m and F.OBLITERATED_REPO in m for m in said), said)
 
 
 class Order(unittest.TestCase):
@@ -160,7 +250,7 @@ class Order(unittest.TestCase):
     def test_the_nine_other_unsloth_quants_are_legacy_and_everything_still_knows_them(self):
         self.assertEqual(T.LEGACY_ORDER, LEGACY)
         self.assertEqual(tuple(setup.INKLING_FAMILIES[F.FAMILY]["legacy_models"]), LEGACY)
-        self.assertEqual(set(T.GGUF_ORDER), {"GSQ-RCO-IQ3_S", "UD-Q4_K_XL", *LEGACY})
+        self.assertEqual(set(T.GGUF_ORDER), {"GSQ-RCO-IQ3_S", "UD-Q4_K_XL", *LEGACY, *COMMUNITY})
         for b in LEGACY:
             self.assertIn(b, T.BUILDS)
             self.assertFalse(F.is_offered(b))

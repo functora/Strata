@@ -22,7 +22,10 @@ nix --extra-experimental-features 'nix-command flakes' build .#strata
 | Just the engine (the AMD card, from source) | `nix build .#strata-engine` |
 | The Terminal's code and its Python packages | `nix build .#strata-terminal` |
 | The model's tokenizer | `nix build .#strata-tokenizer` |
-| The model file | `nix build .#strata-model` |
+| The model file (a link to it: the file is not copied again) | `nix build .#strata-model` |
+| The same, with the OBLITERATED checkpoint | `nix build .#strata-obliterated` |
+| The server with the OBLITERATED checkpoint | `nix run .#obliterated` |
+| The OBLITERATED model file (a link to it) | `nix build .#strata-model-obliterated` |
 
 `nix run .` starts the server on 127.0.0.1:8080 with the pinned model (the Inkling-2-Mini GSQ-RCO IQ3_S GGUF)
 and the engine compiled from source for the AMD card (gfx803: the RX 570 / 580 / 590) against ROCm 5.7. The
@@ -30,6 +33,14 @@ package's `strata` command takes any other command of the Terminal as well:
 
 ```sh
 nix run . -- serve --port 8090
+```
+
+The run config the package carries is copied into the state folder (`$XDG_STATE_HOME/strata/nix`, by default
+`~/.local/state/strata/nix`) with the placement this machine gets, and the server runs there: the engine's log
+and its working folder have to be writable, and the store is not. A run config of your own is read as it is:
+
+```sh
+nix run . -- serve --config /path/to/run.json
 ```
 
 The first build takes a while: the engine is compiled (10-20 minutes) and the model (11.4 GB) is downloaded.
@@ -50,6 +61,54 @@ The picture reader (the Vision shard) is an input of its own (`vision`), pinned 
 The run config in the store names the model and the Vision shard by their own names (the store calls a single-file
 input "source"). The Terminal reads a model by its header, so the placement plan is right whatever the file is
 called.
+
+## The inputs
+
+| Input | What it is | Size |
+| --- | --- | ---: |
+| `model` | the Inkling-2-Mini GSQ-RCO IQ3_S GGUF (the default) | 11.4 GB |
+| `model-obliterated` | the OBLITERATED checkpoint (below) | 15.30 GB |
+| `vision` | the Vision shard (the picture reader) | 0.64 GB |
+| `chat-template` | the chat template, for a checkpoint that has none | 6,868 B |
+
+## The OBLITERATED checkpoint
+
+[OBLITERATUS/Inkling-2-Mini-OBLITERATED](https://huggingface.co/OBLITERATUS/Inkling-2-Mini-OBLITERATED) is a
+community fine-tune of Inkling-2-Mini with the model's refusal directions removed. It is Apache-2.0, it is not
+gated, and it is an input of its own (`model-obliterated`), pinned like the GSQ model:
+
+| What | Value |
+| --- | --- |
+| Repository | `OBLITERATUS/Inkling-2-Mini-OBLITERATED` |
+| Commit | `c36a0ec6815b53feb95be185bdab6fac0241bcc0` |
+| File | `Inkling-2-Mini-OBLITERATED-v2e-IQ4_NL.gguf` (15,304,954,240 bytes) |
+| sha256 | `94bc6170c525c67a679c49b01c596b3474ed2ebb1f5779ae1b70c0d74cf7ae84` |
+| narHash | `sha256-xTeSdLVy7JGux02P1GuO1x92/DPIBCn7u6n0TQKZ3QI=` |
+
+```sh
+nix build .#strata-obliterated
+nix run .#obliterated
+```
+
+Another file of the same shape goes in the same way:
+
+```sh
+nix build .#strata-obliterated --override-input model-obliterated /path/to/other.gguf
+```
+
+Two things this checkpoint has and the GSQ file does not:
+
+- It has no chat template in the GGUF. The template is pinned as an input of its own (`chat-template`: the same
+  6,868-byte file the setup downloads beside a model). The tokenizer build uses the model's own template when the
+  file has one and the pinned one when it does not.
+- Its routed experts are a mix: IQ4_NL in the upper layers and Q5_1 in the lower six. The AMD engine reads the
+  Q5_1 experts as they are (a native kernel): no conversion and no change in size. The other backends convert
+  those experts to their own types, so their copies are a little smaller (13.76 GB of experts on CUDA, 14.03 GB on
+  Metal and on SYCL, 14.14 GB on the AMD card).
+
+The Terminal knows the build as a community source: it is never offered in the menu and never downloaded, but a
+file of that build on disk runs, and the app's import list has the address. On a card with 4 GB of VRAM the plan
+puts the experts (14.14 GB) in the RAM.
 
 ## The development environment
 
@@ -113,7 +172,9 @@ starts fresh and reads the whole prompt.
   packages (the ones `terminal/requirements.txt` pins).
 - llama.cpp b12939: the comparison's other two engines.
 - The model: the `model` input (the Inkling-2-Mini GSQ-RCO IQ3_S GGUF at a pinned Hugging Face commit).
+- The OBLITERATED checkpoint: the `model-obliterated` input (the same, at its own pinned commit).
 - The Vision shard: the `vision` input.
+- The chat template: the `chat-template` input (the template of the GSQ file, pinned as a file of its own).
 
 ## Notes
 

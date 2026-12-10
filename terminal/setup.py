@@ -891,12 +891,16 @@ INKLING_FAMILIES = {
                       "credit": inkling_family.BUILD_CREDIT.get(b)} for b in inkling_fit.ORDER},
         # the Unsloth quants 0.2.22 offered: never listed for download, kept working for an install that has one (shown as installed, "no longer offered")
         "legacy_models": {b: {"about": inkling_family.LEGACY_BUILD_ABOUT[b], "ram_gb": int(-(-inkling_fit.BUILDS[b]["footprint_gb"] // 1)), "format": "gguf"} for b in inkling_fit.LEGACY_ORDER},
+        # community fine-tunes: never offered and never downloaded, but the engine reads them and the planner places them (a file that is on disk runs)
+        "community_models": {b: {"about": inkling_family.COMMUNITY_BUILD_ABOUT[b], "ram_gb": int(-(-inkling_fit.BUILDS[b]["footprint_gb"] // 1)), "format": "gguf",
+                                 "credit": inkling_family.BUILD_CREDIT.get(b)} for b in inkling_fit.COMMUNITY_ORDER},
     }
 }
 
 def sizes_of_family(d: dict) -> dict:
-    """Every size name a family table knows: the offered ones, then (Inkling-2-Mini) the quants that are no longer offered but still run when an install has them."""
-    return {**d["models"], **d.get("legacy_models", {})}
+    """Every size name a family table knows: the offered ones, then (Inkling-2-Mini) the quants that are no longer offered but still run when an install has them,
+    then the community fine-tunes (the same: known, never downloaded)."""
+    return {**d["models"], **d.get("legacy_models", {}), **d.get("community_models", {})}
 
 
 # Inkling-2-Mini custom/community local-file & Hugging Face import sources (official HF safetensors + Unsloth GGUFs).
@@ -938,6 +942,20 @@ INKLING_COMMUNITY_SOURCES = {
         "models": {"UD-Q4_K_XL": {"file": inkling_fit.BUILDS["UD-Q4_K_XL"]["file"], "ram_gb": int(-(-inkling_fit.BUILDS["UD-Q4_K_XL"]["footprint_gb"] // 1)),
                                   "about": inkling_family.BUILD_ABOUT["UD-Q4_K_XL"]}},
         "sha256": {inkling_family.UNSLOTH_OFFERED_FILE: inkling_family.UNSLOTH_OFFERED_PIN},
+        "dflash2": inkling_family.DFLASH2_FILE,
+    },
+    "obliterated": {
+        "title": "Inkling-2-Mini (OBLITERATED IQ4_NL GGUF, OBLITERATUS)",
+        "repo": inkling_family.OBLITERATED_REPO,
+        "format": "gguf",
+        "arch": "inkling2_loop",
+        "exe": "component:strata-inkling",
+        "recommended_default": False,
+        "credit": inkling_family.BUILD_CREDIT["OBLITERATED-IQ4_NL"],
+        # a community fine-tune: never offered in the menu and never downloaded by setup; the file is what the person imports
+        "models": {"OBLITERATED-IQ4_NL": {"file": inkling_fit.BUILDS["OBLITERATED-IQ4_NL"]["file"], "ram_gb": int(-(-inkling_fit.BUILDS["OBLITERATED-IQ4_NL"]["footprint_gb"] // 1)),
+                                          "about": inkling_family.COMMUNITY_BUILD_ABOUT["OBLITERATED-IQ4_NL"]}},
+        "sha256": {inkling_family.OBLITERATED_FILE: inkling_family.OBLITERATED_PIN},
         "dflash2": inkling_family.DFLASH2_FILE,
     },
 }
@@ -13664,7 +13682,7 @@ def install_inkling2(a, family, gpu, hip, amd, cuda_tk, multi, port, ram, adopte
     ok(f"model: {fam['title']}")
     say(f"  Its license: {fam['license']}")
     names = list(fam["models"])
-    if a.model and a.model not in names and a.model not in fam.get("legacy_models", {}):
+    if a.model and a.model not in names and a.model not in fam.get("legacy_models", {}) and a.model not in fam.get("community_models", {}):
         fail(f"{fam['title']} has no {a.model} model file", "choose one of: " + ", ".join(names))
     vram_gib, ram_gib, unified, igpu, arch = inkling_pc(gpu, ram)
     multi_cards = _multi_gpu_cards(multi, gpu, hip, amd) if not unified else []
@@ -13745,6 +13763,10 @@ def install_inkling2(a, family, gpu, hip, amd, cuda_tk, multi, port, ram, adopte
     if model in fam.get("legacy_models", {}) and not (own and local_src) and inkling_family.model_file_in(folder, model) is None:
         fail(f"{model} is no longer offered for download",
              "choose one of: " + ", ".join(names) + f" (a {model} file that is already in {folder} still works)")
+    if model in fam.get("community_models", {}) and not (own and local_src) and inkling_family.model_file_in(folder, model) is None:
+        fail(f"{model} is a community file that Strata does not download",
+             f"put {inkling_family.build_file(model)} in {folder}, or import it from "
+             f"{inkling_family.OBLITERATED_REPO} (the app's import list has the address)")
     if local_src:
         if vision:
             vision_path = inkling_find_local_vision(folder, data, is_gguf)

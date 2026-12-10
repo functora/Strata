@@ -43,8 +43,9 @@ pkgs.stdenv.mkDerivation {
     ln -s ${model} $out/share/strata/model/${modelName}
     ln -s ${vision} $out/share/strata/model/${visionName}
 
-    # The run config the server reads.  The state folder (__STATE__) is filled in by the wrapper: the store
-    # is read-only, and the engine's log and working folder have to be writable.
+    # The run config the server reads.  The working folder and the log are relative: the wrapper
+    # starts the server in the state folder and the plan makes the paths absolute (the store is
+    # read-only, and the engine's log and working folder have to be writable).
     cat > $out/share/strata/strata.json <<JSON
     {
      "exe": "${engine}/bin/strata-inkling",
@@ -56,11 +57,11 @@ pkgs.stdenv.mkDerivation {
       "--vision",
       "$out/share/strata/model/${visionName}"
      ],
-     "cwd": "__STATE__",
+     "cwd": ".",
      "tokenizer": "${tokenizer}",
      "model_name": "${modelLabel}",
      "arch": "inkling2_loop",
-     "log": "__STATE__/strata.log",
+     "log": "strata.log",
      "lib_dirs": ["${rocmLib}"],
      "port": 8080,
      "drafting": "off",

@@ -7,7 +7,8 @@ Thinking Machines Inkling-2-Mini (26.4B-A3.4B / 5.4B looped-active, 24 physical 
   - GSQ-RCO-IQ3_S (11.43 GB): the GSQ-RCO GGUF of ISTA-DASLab, 3.50 bits per weight
   - UD-Q4_K_XL (17.63 GB): Unsloth's Dynamic GGUF (basic support)
 every build with the DFlash 2 drafter (dflash2.safetensors beside the model, 0.55 GB), plus an on-demand lossless BF16 Vision shard (`Inkling-2-Mini-Vision-v2.strata`, 0.64 GB / 0.59 GiB, loaded
-when images are enabled/attached). The other nine Unsloth quants of 0.2.22 stay in BUILDS (an install that has one keeps working) but are not offered (LEGACY_ORDER).
+when images are enabled/attached). The other nine Unsloth quants of 0.2.22 stay in BUILDS (an install that has one keeps working) but are not offered (LEGACY_ORDER). A community
+fine-tune (OBLITERATED IQ4_NL) is known the same way (COMMUNITY_ORDER): the engine reads it and the planner places it, but Strata neither offers nor downloads it.
 
 Hardware auto-selection (docs/10-GUI-TUI.md + Track 1E):
   - >= 24 GiB discrete GPU OR >= 32 GiB UMA (Mac 32..128 GB, Strix Halo gfx1151, DGX Spark): SQ-20 (100% VRAM / UMA)
@@ -85,6 +86,12 @@ BUILDS = {
     # IQ1_S/IQ2_XXS/IQ2_XS/IQ2_S/IQ3_XXS/IQ3_S gate_up and Q2_0/IQ4_NL down, no NVFP4 scale tensors; the 0.93 GB BF16 token embedding stays in system memory). dense_gb is the
     # shared GGUF trunk figure (the loader expands every non-expert tensor to BF16, the same 3.93 GB trunk): no engine run has measured it for this file yet.
     "GSQ-RCO-IQ3_S": {"file": "Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf", "footprint_gb": 11.43, "dense_gb": 2.45, "dense_gb_q8": 1.60, "bodies_gb": 9.52, "file_gb": 11.43, "format": "gguf", "expert_elems_e9": {"IQ1_S": 2.038, "IQ2_S": 2.038, "IQ2_XS": 1.359, "IQ2_XXS": 4.077, "IQ3_S": 2.718, "IQ3_XXS": 4.077, "IQ4_NL": 7.135, "Q2_0": 1.019}},
+    # OBLITERATED IQ4_NL (OBLITERATUS/Inkling-2-Mini-OBLITERATED): the IQ4_NL community fine-tune with the model's refusal directions removed. Its routed experts are
+    # IQ4_NL gate/up and IQ4_NL down, except the down experts of the first six layers, which are Q5_1. bodies_gb / expert_elems_e9 are read from the file's GGUF header
+    # at the pinned commit (704 tensors, arch inkling2_loop, routed experts 14,141,620,224 B). dense_gb is the shared GGUF trunk figure (the loader expands every
+    # non-expert tensor to BF16). The HIP backend reads Q5_1 natively (ink_hip_codecs.hip.h), so the experts stay in the file's own layout there; CUDA repacks the
+    # Q5_1 experts to SF4 and Metal/SYCL transcode them to S_K, which is why the bodies differ per backend (bodies_gb_by_backend).
+    "OBLITERATED-IQ4_NL": {"file": "Inkling-2-Mini-OBLITERATED-v2e-IQ4_NL.gguf", "footprint_gb": 15.30, "dense_gb": 2.45, "bodies_gb": 14.14, "file_gb": 15.30, "format": "gguf", "expert_elems_e9": {"IQ4_NL": 22.423, "Q5_1": 2.038}, "bodies_gb_by_backend": {"hip": 14.14, "cuda": 13.76, "metal": 14.03, "sycl": 14.03}},
     "UD-Q8_K_XL": {"file": "Inkling-2-Mini-UD-Q8_K_XL.gguf", "footprint_gb": 22.87, "dense_gb": 2.45, "dense_gb_q8": 1.60, "bodies_gb": 19.62, "file_gb": 22.87, "format": "gguf", "expert_elems_e9": {"BF16": 4.077, "NVFP4": 20.384}},
     "UD-Q4_K_XL": {"file": "Inkling-2-Mini-UD-Q4_K_XL.gguf", "footprint_gb": 17.63, "dense_gb": 2.45, "dense_gb_q8": 1.60, "bodies_gb": 15.80, "file_gb": 17.63, "format": "gguf", "expert_elems_e9": {"NVFP4": 20.384, "Q8_0": 4.077}},
     "UD-Q4_K_M": {"file": "Inkling-2-Mini-UD-Q4_K_M.gguf", "footprint_gb": 16.61, "dense_gb": 2.45, "dense_gb_q8": 1.60, "bodies_gb": 14.78, "file_gb": 16.61, "format": "gguf", "expert_elems_e9": {"NVFP4": 20.384, "Q5_K": 2.718, "Q8_0": 1.359}},
@@ -106,7 +113,10 @@ LEGACY_UNSLOTH_ORDER = (
     "UD-Q8_K_XL", "UD-Q4_K_M", "UD-IQ4_XS", "UD-Q3_K_XL",
     "UD-IQ3_XXS", "UD-Q2_K_XL", "UD-IQ2_XXS", "UD-IQ1_M", "UD-IQ1_S",
 )
-GGUF_ORDER = (*OFFERED_GGUF_ORDER, *LEGACY_UNSLOTH_ORDER)       # every GGUF build the engine reads, the offered ones first
+#: Community fine-tunes: the engine reads them and the planner places them, but Strata neither offers nor downloads them (the 0.2.23 lineup is fixed). A file that is
+#: already on disk is recognised by its size and hash and runs; setup.INKLING_COMMUNITY_SOURCES has the repository for the app's import list.
+COMMUNITY_ORDER = ("OBLITERATED-IQ4_NL",)
+GGUF_ORDER = (*OFFERED_GGUF_ORDER, *LEGACY_UNSLOTH_ORDER, *COMMUNITY_ORDER)       # every GGUF build the engine reads, the offered ones first
 ORDER = (*STRATA_ORDER, *OFFERED_GGUF_ORDER)                      # what is offered, in display order
 LEGACY_ORDER = LEGACY_UNSLOTH_ORDER
 
@@ -303,6 +313,9 @@ def bodies_gb_for(build: str, backend: str | None = None) -> float:
     """GB the routed experts of `build` take on `backend`: the file's size, or, where the backend converts GGUF experts at load, their converted size."""
     info = BUILDS[build]
     native = float(info["bodies_gb"])
+    override = (info.get("bodies_gb_by_backend") or {}).get(str(backend or "").strip().lower())
+    if override is not None:               # a build whose experts are read in two ways: the measured size of each backend's own layout
+        return float(override)
     elems = info.get("expert_elems_e9")
     if info.get("format") != "gguf" or not elems or str(backend or "").strip().lower() not in TRANSCODE_BACKENDS:
         return native
