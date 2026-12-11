@@ -58,13 +58,13 @@ class Vram(unittest.TestCase):
 class ConfigOverride(unittest.TestCase):
     def setUp(self):
         self.out = tempfile.mkdtemp(prefix="bench-inkling-")
-        self.machine = {"strata_cfg": self._write({
+        self.machine = bench.normalise_machine({"strata_cfg": self._write({
             "exe": "/engines/strata-inkling",
             "args": ["--native", "/models/m.gguf", "--max-context", "32768"],
             "user_args": ["--draft", "dflash2"],
             "drafting": "auto",
             "port": 8080,
-        })}
+        })})
 
     def _write(self, config):
         path = os.path.join(self.out, "run.json")
@@ -111,12 +111,12 @@ class SameModel(unittest.TestCase):
         machine = {"strata_cfg": self.cfg}
         if model is not None:
             machine["gguf"] = model
-        return machine
+        return bench.normalise_machine(machine)
 
     def test_the_file_the_engine_reads_is_the_one_every_arm_uses(self):
         machine = self._machine()
         notes = bench.check_same_model(machine, [{"name": "strata", "kind": "strata"}])
-        self.assertEqual(machine["gguf"], self.gguf)
+        self.assertEqual(machine["models"]["model"]["gguf"], self.gguf)
         self.assertEqual(notes[0]["model"], self.gguf)
 
     def test_the_same_file_passes(self):
@@ -199,15 +199,16 @@ class SharedPrompt(unittest.TestCase):
         self.cfg = self.out / "cfg.json"
         with open(self.cfg, "w", encoding="utf-8") as stream:
             json.dump({"tokenizer": str(self.tokenizer)}, stream)
-        self.machine = {"strata_cfg": str(self.cfg)}
+        self.machine = bench.normalise_machine({"strata_cfg": str(self.cfg)})
+        self.arm = {"name": "strata", "kind": "strata"}
 
     def test_the_prompt_ends_with_the_visible_text_turn(self):
-        rendered = bench.render_prompt(self.machine, "hello", False)
+        rendered = bench.render_prompt(self.machine, self.arm, "hello", False)
         self.assertTrue(rendered.endswith("<|message_model|><|content_text|>"))
         self.assertIn("hello", rendered)
 
     def test_the_prompt_is_the_same_for_every_arm(self):
-        rendered = bench.render_prompt(self.machine, "hello", False)
+        rendered = bench.render_prompt(self.machine, self.arm, "hello", False)
         path, body = bench.arm_request({"kind": "llama"}, self.machine, "hello", 10, 0.0, 1, False, rendered)
         self.assertEqual(path, "/v1/completions")
         self.assertEqual(body["prompt"], rendered)
@@ -267,7 +268,7 @@ class Summary(unittest.TestCase):
         self.assertIn("3900", text)
 
     def test_the_run_s_context_stays_in_the_results(self):
-        bench.summarize(pathlib.Path(self.out), {"gguf": "/models/m.gguf"},
+        bench.summarize(pathlib.Path(self.out), bench.normalise_machine({"gguf": "/models/m.gguf"}),
                         {"baseline_sys_used_bytes": 1024, "notes": [{"arm": "strata"}]})
         with open(os.path.join(self.out, "results.json"), encoding="utf-8") as stream:
             saved = json.load(stream)

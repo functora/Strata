@@ -1,0 +1,29 @@
+{
+ "exe": "/nix/store/5wjpf8s5x9z0nbc90b77v79g4f46p5mx-strata-engine-0.1.75.2/bin/strata-inkling",
+ "args": [
+  "--native",
+  "/home/x/Strata-data/models/inkling-2-mini/Inkling-2-Mini-OBLITERATED-v2e-IQ4_NL.gguf",
+  "--max-context",
+  "32768",
+  "--vision",
+  "/home/x/Strata-data/models/inkling-2-mini/Inkling-2-Mini-Vision-v2.strata",
+  "--vision-reader",
+  "cpu",
+  "--vram-experts-gb",
+  "0.00",
+  "--ram-experts-gb",
+  "13.92"
+ ],
+ "cwd": "/home/x/Strata/terminal",
+ "tokenizer": "/nix/store/9j6x6xdqwflhp5wfv56i225z8a94rqiz-strata-tokenizer-0.1.75.2",
+ "model_name": "inkling-2-mini-obliterated-v2e-iq4-nl-gguf",
+ "arch": "inkling2_loop",
+ "log": "/home/x/Strata/terminal/strata-inkling-2-mini-obliterated-iq4_nl.log",
+ "lib_dirs": [
+  "/nix/store/vhp6hmc021aqqrwfdc742c9pgsir3lc8-rocm-5.7/lib"
+ ],
+ "port": 8080,
+ "drafting": "off",
+ "parallel": 1,
+ "backend": "hip"
+}

@@ -4,7 +4,7 @@ Raw results and short reports from measurement runs, one folder per run, named b
 the Strata version, hardware and method of its own day, and none is a statement about a later release. Current numbers are in the
 [docs](../README.md) and the [README](../../README.md); how to measure is in [BENCHMARK_PROTOCOL.md](../BENCHMARK_PROTOCOL.md).
 
-This page is built by `python tools/bench_results_index.py` (`--check` fails when a folder is missing from it). 166 folders and 3 loose files, 2311 files in all.
+This page is built by `python tools/bench_results_index.py` (`--check` fails when a folder is missing from it). 167 folders and 3 loose files, 2331 files in all.
 
 
 ## 2026-09
@@ -192,6 +192,7 @@ This page is built by `python tools/bench_results_index.py` (`--check` fails whe
 | [2026-12-04-community-rtx-3090-qwen4-35b-a3b-ud-q4-k-xl](2026-12-04-community-rtx-3090-qwen4-35b-a3b-ud-q4-k-xl/) | Community benchmark on NVIDIA GeForce RTX 3090 | 2 |
 | [2026-12-04-community-rtx-4090-qwen4-35b-a3b-iq3-xxs-iq3xxs](2026-12-04-community-rtx-4090-qwen4-35b-a3b-iq3-xxs-iq3xxs/) | Community benchmark on NVIDIA GeForce RTX 4090 | 2 |
 | [2026-12-05-community-rx-570-gfx803-inkling-vs-llamacpp](2026-12-05-community-rx-570-gfx803-inkling-vs-llamacpp/) | Community benchmark: AMD Radeon RX 570 (gfx803), Inkling-2-Mini against llama.cpp | 11 |
+| [2026-12-10-community-rx-570-gfx803-inkling-vs-llamacpp](2026-12-10-community-rx-570-gfx803-inkling-vs-llamacpp/) | Community benchmark: AMD Radeon RX 570 (gfx803), Inkling-2-Mini against llama.cpp | 20 |
 
 ## Loose files
 

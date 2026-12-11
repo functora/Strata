@@ -7,10 +7,12 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "bench"))
+import bench_inkling_vs_llama as harness  # noqa: E402
 import report_inkling_vs_llama as report  # noqa: E402
 
 HOME = "/home/tester"
 MODEL = HOME + "/Strata-data/models/inkling-2-mini/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf"
+OBLITERATED = HOME + "/Strata-data/models/inkling-2-mini/Inkling-2-Mini-OBLITERATED-v2e-IQ4_NL.gguf"
 
 
 def row(arm, cell, decode, prompt=12.0, ttft=3.0, **extra):
@@ -165,6 +167,125 @@ class FitNote(unittest.TestCase):
         (run / "server-llama-vulkan-1.txt").write_text("loaded 3/49 layers\n", encoding="utf-8")
         result = report.build(run, "AMD Radeon RX 570")
         self.assertIn("3 of 49 layers", result["fit_note"])
+
+
+class MachineFile(unittest.TestCase):
+    """The machine file (tools/bench/bench_inkling_vs_llama.py): every arm names the model it reads."""
+    def machine(self, **extra):
+        return harness.normalise_machine({
+            "models": {
+                "gsq": {"label": "GSQ-RCO IQ3_S", "strata_cfg": "terminal/strata-inkling-2-mini-gsq-rco-iq3_s.json"},
+                "obliterated": {"label": "OBLITERATED IQ4_NL", "strata_cfg": "terminal/obliterated.json"},
+            },
+            "arms": [
+                {"name": "strata-gsq", "kind": "strata", "model": "gsq"},
+                {"name": "llama-cpu-gsq", "kind": "llama", "variant": "cpu", "model": "gsq"},
+                {"name": "strata-obliterated", "kind": "strata", "model": "obliterated"},
+                {"name": "llama-cpu-obliterated", "kind": "llama", "variant": "cpu", "model": "obliterated"},
+            ],
+            **extra,
+        })
+
+    def test_the_old_shape_is_one_model(self):
+        machine = harness.normalise_machine({"strata_cfg": "terminal/one.json", "gguf": "/models/one.gguf",
+                                             "arms": [{"name": "strata", "kind": "strata"}]})
+        self.assertEqual(len(machine["models"]), 1)
+        self.assertEqual(machine["arms"][0]["model"], next(iter(machine["models"])))
+
+    def test_every_arm_names_a_model(self):
+        machine = self.machine()
+        self.assertEqual([arm["model"] for arm in machine["arms"]],
+                         ["gsq", "gsq", "obliterated", "obliterated"])
+
+    def test_a_relative_path_is_relative_to_the_repository(self):
+        machine = self.machine()
+        self.assertTrue(machine["models"]["gsq"]["strata_cfg"].startswith(str(harness.REPO)))
+
+    def test_an_arm_that_names_an_unknown_model_is_refused(self):
+        machine = self.machine()
+        arm = {"name": "strata-x", "kind": "strata", "model": "nowhere"}
+        with self.assertRaises(SystemExit):
+            harness.model_of(machine, arm)
+
+    def test_the_llama_arm_reads_the_file_of_its_own_model(self):
+        machine = self.machine(gguf="/models/one.gguf",
+                               llama_server={"cpu": "llama-server"}, context=32768, threads=12)
+        machine["models"]["gsq"]["gguf"] = "/models/gsq.gguf"
+        machine["models"]["obliterated"]["gguf"] = "/models/obliterated.gguf"
+        command = harness.Server(machine, machine["arms"][1], pathlib.Path("/tmp"), 8191).command_line()
+        self.assertIn("/models/gsq.gguf", command)
+        other = harness.Server(machine, machine["arms"][3], pathlib.Path("/tmp"), 8191).command_line()
+        self.assertIn("/models/obliterated.gguf", other)
+
+
+class TwoModels(unittest.TestCase):
+    """A run with two model files: every engine of a model reads that model's file."""
+    def setUp(self):
+        self.run = pathlib.Path(tempfile.mkdtemp(prefix="report-two-models-"))
+        (self.run / "raw").mkdir()
+        configs = {}
+        for name, model in (("gsq", MODEL), ("obliterated", OBLITERATED)):
+            path = self.run / f"strata-{name}.json"
+            path.write_text(json.dumps({"exe": "/nix/store/aaa-strata-inkling", "args": [
+                "--native", model, "--max-context", "32768", "--vram-experts-gb", "0.00", "--ram-experts-gb", "12.69"]}),
+                encoding="utf-8")
+            configs[name] = str(path)
+        (self.run / "machine.json").write_text(json.dumps({
+            "models": {
+                "gsq": {"label": "GSQ-RCO IQ3_S", "strata_cfg": configs["gsq"],
+                        "model_file": {"path": MODEL, "size": 11425259648}},
+                "obliterated": {"label": "OBLITERATED IQ4_NL", "strata_cfg": configs["obliterated"],
+                                "model_file": {"path": OBLITERATED, "size": 15304954240}},
+            },
+            "arms": [
+                {"name": "strata-gsq", "kind": "strata", "model": "gsq"},
+                {"name": "llama-cpu-gsq", "kind": "llama", "variant": "cpu", "model": "gsq"},
+                {"name": "llama-vulkan-gsq", "kind": "llama", "variant": "vulkan", "model": "gsq"},
+                {"name": "strata-obliterated", "kind": "strata", "model": "obliterated"},
+                {"name": "llama-cpu-obliterated", "kind": "llama", "variant": "cpu", "model": "obliterated"},
+            ],
+            "context": 32768, "threads": 12}), encoding="utf-8")
+        for arm, decode in (("strata-gsq", 7.2), ("llama-cpu-gsq", 2.0), ("llama-vulkan-gsq", 1.9),
+                            ("strata-obliterated", 5.4), ("llama-cpu-obliterated", 1.8)):
+            with (self.run / "raw" / (arm + ".jsonl")).open("w", encoding="utf-8") as stream:
+                stream.write(json.dumps(row(arm, "short", decode)) + "\n")
+        self.out = pathlib.Path(tempfile.mkdtemp(prefix="report-two-out-"))
+
+    def write(self):
+        return report.write_report(self.run, self.out, "2026-12-10", "AMD Radeon RX 570 Series")
+
+    def test_both_model_files_are_named(self):
+        page = (self.write() / "README.md").read_text(encoding="utf-8")
+        self.assertIn("Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf", page)
+        self.assertIn("Inkling-2-Mini-OBLITERATED-v2e-IQ4_NL.gguf", page)
+
+    def test_every_engine_of_a_model_is_in_the_table(self):
+        page = (self.write() / "README.md").read_text(encoding="utf-8")
+        self.assertIn("Strata (GSQ-RCO IQ3_S)", page)
+        self.assertIn("llama.cpp (CPU, GSQ-RCO IQ3_S)", page)
+        self.assertIn("Strata (OBLITERATED IQ4_NL)", page)
+        self.assertIn("llama.cpp (CPU, OBLITERATED IQ4_NL)", page)
+
+    def test_the_vulkan_backend_is_named_the_way_the_report_names_it(self):
+        page = (self.write() / "README.md").read_text(encoding="utf-8")
+        self.assertIn("llama.cpp (Vulkan, GSQ-RCO IQ3_S)", page)
+        self.assertNotIn("VULKAN", page)
+
+    def test_the_headline_names_both_models(self):
+        page = (self.write() / "README.md").read_text(encoding="utf-8")
+        self.assertIn("Strata (GSQ-RCO IQ3_S) decodes at 7.20 tok/s", page)
+        self.assertIn("Strata (OBLITERATED IQ4_NL) decodes at 5.40 tok/s", page)
+
+    def test_the_rows_of_every_arm_are_published(self):
+        rows = json.loads((self.write() / "runs.json").read_text(encoding="utf-8"))["rows"]
+        self.assertEqual({row["arm"] for row in rows},
+                         {"strata-gsq", "llama-cpu-gsq", "llama-vulkan-gsq",
+                          "strata-obliterated", "llama-cpu-obliterated"})
+
+    def test_the_models_are_published_with_their_hashes(self):
+        models = json.loads((self.write() / "runs.json").read_text(encoding="utf-8"))["models"]
+        self.assertEqual([model["name"] for model in models],
+                         ["Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf", "Inkling-2-Mini-OBLITERATED-v2e-IQ4_NL.gguf"])
 
 
 if __name__ == "__main__":

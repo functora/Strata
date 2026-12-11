@@ -325,6 +325,8 @@
         // nixpkgs.lib.optionalAttrs amd (import ./nix/apps.nix {
           inherit pkgs newPkgs;
           stratum = self.packages.${system}.strata;
+          stratumObliterated = self.packages.${system}.strata-obliterated;
+          engine = self.packages.${system}.strata-engine;
           llamaCpu = self.packages.${system}.llama-cpu;
           llamaVulkan = self.packages.${system}.llama-vulkan;
           rocm = self.packages.${system}.rocm57;

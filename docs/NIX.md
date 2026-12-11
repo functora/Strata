@@ -145,6 +145,12 @@ servers the flake builds. Every engine reads the same model file, with the same 
 the same sampler, one request at a time. The run's files go to `bench-results/inkling-vs-llamacpp` (outside `docs/`),
 because they hold paths and logs that are the machine's own.
 
+The run covers both model files the flake carries: the GSQ-RCO IQ3_S file (the `model` input) and the OBLITERATED
+IQ4_NL file (the `model-obliterated` input). Each file has its own group of three engines, and the three engines of
+a group read that group's file and nothing else: the harness reads the file from the Strata run config (`--native`)
+and refuses the run when the machine file names another one. The two files have their own prompt sets, because
+each file has its own chat template (the OBLITERATED one has none in it, so it gets the pinned template).
+
 The run's settings (the context, the threads, the llama.cpp flags and the notes about this machine) are in
 `tools/bench/machine-rx570.json`. `STRATA_BENCH_SHORT_ROUNDS` (3), `STRATA_BENCH_LONG_ROUNDS` (1),
 `STRATA_BENCH_OUT` and `STRATA_MACHINE` change what is run and where it goes. The cells run in phases: the
@@ -158,9 +164,12 @@ there, and rebuilds the index of that folder. The page names no machine, no user
 login, the host name and the private addresses are replaced before the page is written.
 
 The run this flake made on an RX 570 is published:
+[2026-12-10-community-rx-570-gfx803-inkling-vs-llamacpp](bench-results/2026-12-10-community-rx-570-gfx803-inkling-vs-llamacpp/).
+On the GSQ-RCO IQ3_S file Strata decoded at 7.10 tok/s, llama.cpp's CPU backend at 1.89 tok/s and its Vulkan
+backend at 1.80 tok/s; on the OBLITERATED IQ4_NL file Strata decoded at 8.80 tok/s, llama.cpp's CPU backend at
+1.82 tok/s and its Vulkan backend at 1.69 tok/s. Every engine of a group read that group's file, with the same
+settings and the same prompt. The earlier run, with the GSQ file only, is published too:
 [2026-12-05-community-rx-570-gfx803-inkling-vs-llamacpp](bench-results/2026-12-05-community-rx-570-gfx803-inkling-vs-llamacpp/).
-Strata decoded at 7.10 tok/s, llama.cpp's CPU backend at 1.90 tok/s and its Vulkan backend at 1.89 tok/s on the
-same model file, the same settings and the same prompt.
 
 The run takes hours on a small card (the 16k prompt alone is about three hours on an RX 570), because every arm
 starts fresh and reads the whole prompt.

@@ -19,7 +19,11 @@ that way is a failed row, and the summary counts it and names it.
 The machine file:
 
     {
-      "strata_cfg": "terminal/strata-inkling-2-mini-gsq-rco-iq3_s.json",
+      "card": "AMD Radeon RX 570",
+      "models": {
+        "gsq": {"label": "GSQ-RCO IQ3_S", "strata_cfg": "terminal/strata-inkling-2-mini-gsq-rco-iq3_s.json"},
+        "obliterated": {"label": "OBLITERATED IQ4_NL", "strata_cfg": "tools/bench/strata-inkling-2-mini-obliterated-iq4_nl.json"}
+      },
       "python": "terminal/.venv/bin/python",
       "llama_server": {"cpu": "nix run .#llama-cpu --", "vulkan": "nix run .#llama-vulkan --"},
       "llama_base_args": ["-np", "1", "--no-webui", "--jinja", "-fa", "auto", "--special"],
@@ -28,17 +32,22 @@ The machine file:
       "threads": 12,
       "api_key": "",
       "arms": [
-        {"name": "strata", "kind": "strata"},
-        {"name": "llama-cpu", "kind": "llama", "variant": "cpu"},
-        {"name": "llama-vulkan", "kind": "llama", "variant": "vulkan"}
+        {"name": "strata-gsq", "kind": "strata", "model": "gsq"},
+        {"name": "llama-cpu-gsq", "kind": "llama", "variant": "cpu", "model": "gsq"},
+        {"name": "llama-vulkan-gsq", "kind": "llama", "variant": "vulkan", "model": "gsq"},
+        {"name": "strata-obliterated", "kind": "strata", "model": "obliterated"},
+        {"name": "llama-cpu-obliterated", "kind": "llama", "variant": "cpu", "model": "obliterated"},
+        {"name": "llama-vulkan-obliterated", "kind": "llama", "variant": "vulkan", "model": "obliterated"}
       ]
     }
 
 A relative path is relative to the repository.  The model file is not in the machine file: the harness reads the
-file the Strata run config names (`--native`) and gives that same file to every arm.  A "gguf" key is a second name
-for the same file; when it names another one, the run is refused.
+file the Strata run config names (`--native`) and gives that same file to every arm of that model.  A "gguf" key
+in a model is a second name for the same file; when it names another one, the run is refused.  A machine file with
+one model at the top level ("strata_cfg" and "gguf", as the first version of this file had) still works: it is one
+model with one group of arms.
 
-An arm of kind "strata" starts the Terminal's server with the run config (a copy of it, with the arm's
+An arm of kind "strata" starts the Terminal's server with the run config of its model (a copy of it, with the arm's
 "config_override" applied: its keys are put in the config, and "remove_args" takes those options out of the copy).
 An arm of kind "llama" starts llama.cpp with the base arguments and the variant's own.
 
@@ -126,14 +135,59 @@ def server_command(value) -> list[str]:
 
 
 def normalise_machine(machine: dict) -> dict:
-    """The machine file's paths: a relative one is relative to the repository, so the file works wherever the
-    repository is checked out."""
+    """The machine file in one shape: every model's paths are absolute, and every arm names the model it reads.
+
+    The file may name one model at the top level ("strata_cfg" and "gguf", as the first version of this file had)
+    or several ("models").  One model is one group of arms: every engine of that group reads the same file.
+    """
     out = dict(machine)
+    models = {name: dict(model) for name, model in (out.get("models") or {}).items()}
+    if not models:
+        models["model"] = {"label": out.get("model_label", ""), "strata_cfg": out.get("strata_cfg"),
+                           "gguf": out.get("gguf")}
+    for model in models.values():
+        for key in ("strata_cfg", "gguf"):
+            value = model.get(key)
+            if value and not Path(str(value)).is_absolute():
+                model[key] = str(REPO / str(value))
+    out["models"] = models
     for key in ("gguf", "strata_cfg", "python", "serve"):
         value = out.get(key)
         if value and not Path(str(value)).is_absolute():
             out[key] = str(REPO / str(value))
+    first = next(iter(models.values()))
+    out.setdefault("gguf", first.get("gguf"))
+    out.setdefault("strata_cfg", first.get("strata_cfg"))
+    arms = []
+    for arm in out.get("arms") or []:
+        arm = dict(arm)
+        if not arm.get("model"):
+            if len(models) > 1:
+                raise SystemExit(f"[bench] the arm {arm.get('name', '?')} does not say which model it reads; "
+                                 f"the machine file has {', '.join(models)}.")
+            arm["model"] = next(iter(models))
+        arms.append(arm)
+    out["arms"] = arms
     return out
+
+
+def model_name_of(machine: dict, arm: dict) -> str:
+    """The name of the model an arm reads: with one model in the machine file, the arm needs no name."""
+    name = str(arm.get("model") or "")
+    models = machine.get("models") or {}
+    if not name and len(models) == 1:
+        name = next(iter(models))
+    return name
+
+
+def model_of(machine: dict, arm: dict) -> dict:
+    """The model an arm reads: the machine file's own entry for that arm's model."""
+    models = machine.get("models") or {}
+    name = model_name_of(machine, arm)
+    if name not in models:
+        raise SystemExit(f"[bench] the arm {arm.get('name', '?')} names the model {name or '(none)'}, "
+                         f"which the machine file does not have: {', '.join(models)}")
+    return models[name]
 
 
 # ---- the prompt both arms see --------------------------------------------------------------------------------------
@@ -151,7 +205,7 @@ def check_paths(machine: dict, arms: list[dict]) -> None:
     for arm in arms:
         if arm.get("kind") != "strata":
             continue
-        config = Path(str(machine["strata_cfg"]))
+        config = Path(str(model_of(machine, arm).get("strata_cfg") or ""))
         if not config.is_file():
             raise SystemExit(f"[bench] the Strata run config is not there: {config}. "
                              f"Run the setup (./setup.sh --backend hip) first, or fix \"strata_cfg\" in the machine file.")
@@ -308,12 +362,21 @@ class Server:
         self.load_s = None
         self.sampler = Sampler(0)
 
-    # the Strata arm: the run config, with the arm's override applied
+    # the Strata arm: the run config of its model, with the overrides applied
     def strata_config(self) -> dict:
-        config = read_json(self.machine["strata_cfg"])
-        override = dict(self.arm.get("config_override") or {})
-        removed = [str(flag) for flag in (override.pop("remove_args", None) or [])]
-        config.update(override)
+        config = read_json(model_of(self.machine, self.arm)["strata_cfg"])
+        model = model_of(self.machine, self.arm)
+        # The overrides, the later one winning: the machine file's (the engine every arm runs), the model's and
+        # the arm's.  "remove_args" takes those options out of the copy.
+        merged: dict = {}
+        removed: list[str] = []
+        for override in (self.machine.get("config_override"), model.get("config_override"), self.arm.get("config_override")):
+            for key, value in (override or {}).items():
+                if key == "remove_args":
+                    removed += [str(flag) for flag in (value or [])]
+                else:
+                    merged[key] = value
+        config.update(merged)
         for flag in removed:
             config["args"] = strip_flag(config.get("args") or [], flag)
             if isinstance(config.get("user_args"), list):
@@ -332,7 +395,7 @@ class Server:
             server = server_command(machine["llama_server"][variant])
             base = [*machine.get("llama_base_args", [])]
             extra = [*machine.get("llama_args", {}).get(variant, []), *arm.get("args", [])]
-            return [*server, "-m", machine["gguf"], "--host", "127.0.0.1", "--port", str(self.port),
+            return [*server, "-m", model_of(machine, arm)["gguf"], "--host", "127.0.0.1", "--port", str(self.port),
                     "-c", str(machine.get("context", 32768)), "-t", str(machine.get("threads", 0)),
                     *base, *extra]
         self.config = self.strata_config()
@@ -488,17 +551,17 @@ def completion_body(prompt_text: str, max_tokens: int, temperature: float, seed:
     return body
 
 
-def template_path(machine: dict) -> Path:
+def template_path(machine: dict, arm: dict) -> Path:
     """The chat template the Strata server renders with: the one the setup exported with the tokenizer."""
-    tokenizer = Path(read_json(machine["strata_cfg"]).get("tokenizer") or "")
+    tokenizer = Path(read_json(model_of(machine, arm)["strata_cfg"]).get("tokenizer") or "")
     return tokenizer / "chat_template.jinja"
 
 
-def render_prompt(machine: dict, prompt: str, think: bool) -> str:
+def render_prompt(machine: dict, arm: dict, prompt: str, think: bool) -> str:
     """The prompt the Strata server renders for this question, rendered here with the server's own renderer, so the
     llama.cpp arms read the very same text."""
     from serve import frontend, inkling_dialect
-    template = frontend.ChatTemplate(str(template_path(machine)))
+    template = frontend.ChatTemplate(str(template_path(machine, arm)))
     kwargs = {"enable_thinking": think, "reasoning_effort": "low" if think else "none"}
     tk = inkling_dialect.template_kwargs(kwargs)
     thinking = bool(tk["enable_thinking"])
@@ -514,7 +577,7 @@ def arm_request(arm: dict, machine: dict, prompt: str, max_tokens: int, temperat
     """The endpoint and the body an arm gets: the chat endpoint for Strata, the completions endpoint with the
     rendered prompt for llama.cpp."""
     if arm.get("kind") == "llama":
-        text = rendered if rendered is not None else render_prompt(machine, prompt, think)
+        text = rendered if rendered is not None else render_prompt(machine, arm, prompt, think)
         return ("/v1/completions", completion_body(text, max_tokens, temperature, seed))
     return ("/v1/chat/completions", request_body(prompt, max_tokens, temperature, seed, think))
 
@@ -606,52 +669,66 @@ def wait_vram_free(baseline_mib: int, timeout: float = 120.0) -> int:
 
 
 def check_same_model(machine: dict, arms: list[dict]) -> list[dict]:
-    """Every engine must read the same model file.  The Strata run config names the file the engine reads (`--native`);
-    that is the file every arm uses, so the comparison is on one file by construction.  A "gguf" in the machine file
-    is a second name for the same file: when it names another one, the run is refused."""
+    """Every engine of a model must read the same model file.  The Strata run config names the file the engine reads
+    (`--native`); that is the file every arm of that model uses, so the comparison is on one file by construction.
+    A "gguf" in the machine file is a second name for the same file: when it names another one, the run is refused."""
     notes = []
-    named = None
-    for arm in arms:
-        if arm.get("kind") != "strata":
+    for name, model in (machine.get("models") or {}).items():
+        group = [arm for arm in arms if model_name_of(machine, arm) == name]
+        if not group:
             continue
-        config = read_json(machine["strata_cfg"])
-        named = model_of_config(config)
-        notes.append({"arm": arm["name"], "model": named, "context": context_of_config(config)})
-    wanted = named or machine.get("gguf")
-    if not wanted:
-        raise SystemExit("[bench] the run config does not name a model file (no --native); the machine file needs \"gguf\".")
-    gguf = Path(str(wanted))
-    if not gguf.is_file():
-        raise SystemExit(f"[bench] the model file is not there: {gguf}")
-    given = machine.get("gguf")
-    same = not given or Path(str(given)).resolve() == gguf.resolve()
-    if not same and not machine.get("allow_different_model"):
-        raise SystemExit(f"[bench] the machine file names {given}, but the Strata engine reads {gguf}. "
-                         f"Every engine must read the same file; fix \"gguf\" in the machine file "
-                         f"(or set \"allow_different_model\": true to run anyway).")
-    machine["gguf"] = str(gguf)
-    for note in notes:
-        note["same_file"] = same
-    machine["model_file"] = model_file_info(gguf)
-    wanted_context = machine.get("context")
-    for note in notes:
-        got = note.get("context")
-        if wanted_context and got and got != wanted_context:
-            raise SystemExit(f"[bench] the arm {note['arm']} runs with a context of {got} tokens, not {wanted_context}. "
-                             f"Every arm must run with the same context; fix \"context\" in the machine file.")
+        named = None
+        for arm in group:
+            if arm.get("kind") != "strata":
+                continue
+            config = read_json(model["strata_cfg"])
+            named = model_of_config(config)
+            notes.append({"arm": arm["name"], "model": named, "context": context_of_config(config), "model_set": name})
+        wanted = named or model.get("gguf")
+        if not wanted:
+            raise SystemExit(f"[bench] the run config of {name} does not name a model file (no --native); "
+                             f"the machine file needs \"gguf\" for it.")
+        gguf = Path(str(wanted))
+        if not gguf.is_file():
+            raise SystemExit(f"[bench] the model file is not there: {gguf}")
+        given = model.get("gguf")
+        same = not given or Path(str(given)).resolve() == gguf.resolve()
+        if not same and not machine.get("allow_different_model"):
+            raise SystemExit(f"[bench] the machine file names {given} for {name}, but the Strata engine reads {gguf}. "
+                             f"Every engine must read the same file; fix \"gguf\" in the machine file "
+                             f"(or set \"allow_different_model\": true to run anyway).")
+        model["gguf"] = str(gguf)
+        model["model_file"] = model_file_info(gguf)
+        for note in notes:
+            if note["model_set"] == name:
+                note["same_file"] = same
+        wanted_context = machine.get("context")
+        for note in notes:
+            if note["model_set"] != name:
+                continue
+            got = note.get("context")
+            if wanted_context and got and got != wanted_context:
+                raise SystemExit(f"[bench] the arm {note['arm']} runs with a context of {got} tokens, not "
+                                 f"{wanted_context}. Every arm must run with the same context; fix \"context\" in "
+                                 f"the machine file.")
+    first = next(iter((machine.get("models") or {}).values()), None)
+    if first:
+        machine["model_file"] = first.get("model_file") or machine.get("model_file")
     return notes
 
 
-def write_prompt(out: Path, cell: str, index: str, rendered: str) -> None:
+def write_prompt(out: Path, cell: str, index: str, rendered: str, model: str = "", many: bool = False) -> None:
     """The prompt text, as the file: what the Strata server renders from the question and what the llama.cpp arms
-    read."""
+    read.  With more than one model each model gets its own file (the templates may differ)."""
     folder = out / "prompts"
     folder.mkdir(parents=True, exist_ok=True)
     name = f"{cell}-{index}" if cell != "short" else f"short-{index}"
+    if many:
+        name = f"{model}-{name}"
     (folder / f"{name}.txt").write_text(rendered, encoding="utf-8")
 
 
-def saved_tokens_per_word(out: Path) -> float | None:
+def saved_tokens_per_word(out: Path, model: str = "") -> float | None:
     """The tokens per word an earlier run measured on this model: the long cells' prompts are then the same text in
     every phase, and the slow measurement (two requests) is paid once."""
     results = out / "results.json"
@@ -661,6 +738,8 @@ def saved_tokens_per_word(out: Path) -> float | None:
         value = read_json(results).get("tokens_per_word")
     except (OSError, ValueError, json.JSONDecodeError):
         return None
+    if isinstance(value, dict):
+        value = value.get(model)
     return float(value) if value else None
 
 
@@ -675,7 +754,10 @@ def run(args) -> int:
     check_paths(machine, arms)
     notes = check_same_model(machine, arms)
     write_json(out / "machine.json", machine)
-    prompts = Prompts(saved_tokens_per_word(out))
+    # The prompt set of every model that is in this run: each model measures its own tokens per word.
+    model_names = list(dict.fromkeys(arm["model"] for arm in arms))
+    prompts = {name: Prompts(saved_tokens_per_word(out, name)) for name in model_names}
+    many = len(model_names) > 1
     commands: dict = {}
     versions: dict = {}
     baseline_vram, vram_source = vram_used_mib()
@@ -693,13 +775,14 @@ def run(args) -> int:
                 write_json(out / "commands.json", commands)
                 if arm.get("kind") == "strata":
                     versions.setdefault(arm["name"], strata_engine_info(server.config))
-                if not prompts.calibrated:
-                    prompts.calibrate(machine, arm, server.api_key())
+                prompt_set = prompts[arm["model"]]
+                if not prompt_set.calibrated:
+                    prompt_set.calibrate(machine, arm, server.api_key())
                 for cell in cells:
                     for temperature in temperatures:
-                        for index, prompt in prompts.cell(cell, f"c{cell} t{temperature}"):
+                        for index, prompt in prompt_set.cell(cell, f"c{cell} t{temperature}"):
                             cap = SHORT_MAX_TOKENS if cell == "short" else args.max_tokens
-                            rendered = render_prompt(machine, prompt, args.think)
+                            rendered = render_prompt(machine, arm, prompt, args.think)
                             path, body = arm_request(arm, machine, prompt, cap, temperature, args.seed, args.think,
                                                      rendered)
                             answer = stream_request(machine, body, path,
@@ -708,7 +791,7 @@ def run(args) -> int:
                                           vram_peak_mib=server.sampler.vram, vram_source=server.sampler.vram_source,
                                           rss_peak_bytes=server.sampler.rss, sys_used_bytes=server.sampler.sys_used,
                                           load_s=server.load_s)
-                            write_prompt(out, cell, index, rendered)
+                            write_prompt(out, cell, index, rendered, arm["model"], many)
                             with (out / "raw" / f"{arm['name']}.jsonl").open("a", encoding="utf-8") as stream:
                                 stream.write(json.dumps(answer, ensure_ascii=False) + "\n")
                             print(f"{arm['name']} r{round_index} {cell} t{temperature} "
@@ -725,7 +808,8 @@ def run(args) -> int:
     write_json(out / "commands.json", commands)
     write_json(out / "versions.json", versions)
     summarize(out, machine, {"notes": notes, "versions": versions,
-                              "tokens_per_word": round(prompts.tokens_per_word, 4),
+                              "tokens_per_word": {name: round(prompts[name].tokens_per_word, 4)
+                                                  for name in model_names},
                               "baseline_vram_mib": baseline_vram, "vram_source": vram_source,
                               "baseline_sys_used_bytes": baseline_sys})
     print(f"\nThe tables are in {out / 'summary.md'}")
@@ -809,12 +893,13 @@ def summary_markdown(result: dict) -> str:
     rows = result["rows"]
     machine = result.get("machine") or {}
     if machine:
-        model = machine.get("model_file") or {}
-        lines += ["## What was run", "",
-                  f"- model file: `{machine.get('gguf', '')}`",
-                  f"- model file size: {model.get('size', '?')} bytes",
-                  f"- Strata run config: `{machine.get('strata_cfg', '')}`",
-                  f"- context: {machine.get('context', '')} tokens, one request at a time, "
+        lines += ["## What was run", ""]
+        for name, model in (machine.get("models") or {}).items():
+            info = model.get("model_file") or {}
+            lines += [f"- model file ({model.get('label') or name}): `{model.get('gguf', '')}`",
+                      f"- model file size: {info.get('size', '?')} bytes",
+                      f"- Strata run config: `{model.get('strata_cfg', '')}`"]
+        lines += [f"- context: {machine.get('context', '')} tokens, one request at a time, "
                   f"threads: {machine.get('threads', '')}",
                   ""]
     if rows:

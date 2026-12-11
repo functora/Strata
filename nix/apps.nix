@@ -1,6 +1,8 @@
 { pkgs
 , newPkgs
 , stratum
+, stratumObliterated
+, engine
 , llamaCpu
 , llamaVulkan
 , rocm
@@ -24,10 +26,10 @@ let
   };
 
   # The benchmark: Strata against llama.cpp (CPU) and llama.cpp (Vulkan), one model file, one workload.
-  # Every engine comes from the store: the engine the package serves, the package's run config (with the
-  # placement this machine gets) and the two llama.cpp servers the flake builds.  Every engine reads the
-  # same model file, with the same context, the same prompt text and the same sampler, one request at a
-  # time.  The run's files go outside docs/ (they hold the paths and the logs of this machine).
+  # Every engine comes from the store: the engine the package serves, the package's run configs (with the
+  # placement this machine gets) and the two llama.cpp servers the flake builds.  Every engine of a model
+  # reads the same model file, with the same context, the same prompt text and the same sampler, one request
+  # at a time.  The run's files go outside docs/ (they hold the paths and the logs of this machine).
   #
   # The cells run in phases, the way the protocol asks for: the short questions three times (the decode
   # comparison), the 4k prompt once and the 16k prompt once (a long prompt takes llama.cpp's CPU backend
@@ -48,34 +50,24 @@ let
 
       mkdir -p "$out"
       config="$out/strata.json"
+      obliteratedConfig="$out/strata-obliterated.json"
 
-      # The package's run config (the engine, the model and the tokenizer from the store), with the
+      # The package's own run configs (the engine, the model and the tokenizer from the store), with the
       # placement this machine gets and the state folder in the run's own folder.
       "${py}" "${stratum}/share/strata/plan_placement.py" \
         "${stratum}/share/strata/terminal" "${stratum}/share/strata/strata.json" "$config" "$out"
+      "${py}" "${stratumObliterated}/share/strata/plan_placement.py" \
+        "${stratumObliterated}/share/strata/terminal" "${stratumObliterated}/share/strata/strata.json" \
+        "$obliteratedConfig" "$out"
 
       # The machine file of the repository, with this flake's engine, model, servers and Python in place
       # of the commands it names: the settings stay the machine file's, the binaries are the store's.
-      "${py}" - "$machine" "$out/machine.json" "$config" "${py}" \
-        "${llamaCpu}/bin/llama-server" "${llamaVulkan}/bin/llama-server" \
-        "${stratum}/share/strata/terminal/serve" <<'PYTHON'
-      import json
-      import sys
-
-      source, target, config, python, cpu, vulkan, serve = sys.argv[1:8]
-      with open(source, encoding="utf-8") as stream:
-          machine = json.load(stream)
-      with open(config, encoding="utf-8") as stream:
-          run_config = json.load(stream)
-      args = [str(arg) for arg in (run_config.get("args") or [])]
-      machine["strata_cfg"] = config
-      machine["serve"] = serve
-      machine["python"] = python
-      machine["llama_server"] = {"cpu": cpu, "vulkan": vulkan}
-      machine["gguf"] = args[args.index("--native") + 1] if "--native" in args else ""
-      with open(target, "w", encoding="utf-8") as stream:
-          json.dump(machine, stream, indent=1)
-      PYTHON
+      "${py}" "$repo/tools/bench/prepare_machine.py" --machine "$machine" --out "$out/machine.json" \
+        --engine "${engine}/bin/strata-inkling" \
+        --serve "${stratum}/share/strata/terminal/serve" \
+        --python "$py" \
+        --llama-cpu "${llamaCpu}/bin/llama-server" --llama-vulkan "${llamaVulkan}/bin/llama-server" \
+        --package "strata=$config" --package "strata-obliterated=$obliteratedConfig"
 
       harness="$repo/tools/bench/bench_inkling_vs_llama.py"
       echo "The run's files go to $out"
@@ -90,40 +82,37 @@ let
       "${py}" "$harness" summary --out "$out"
       "${py}" "$harness" quality --machine "$out/machine.json" --out "$out"
 
-      # llama.cpp's own placement: one verbose load of the Vulkan backend, so the report can show how it
-      # put the model (its own lines, in fit.log).  The load is the one the Vulkan arm makes, with the
-      # verbosity turned up; it is stopped as soon as the model is loaded.
-      mapfile -t fitSettings < <("${py}" - "$out/machine.json" "$config" <<'PYTHON'
+      # llama.cpp's own placement: one verbose load of the Vulkan backend per model, so the report can show
+      # how it put the model (its own lines, in fit-<model>.log).  The load is the one the Vulkan arm makes,
+      # with the verbosity turned up; it is stopped as soon as the model is loaded.
+      context="$("${py}" -c 'import json, sys; print(json.load(open(sys.argv[1]))["context"])' "$out/machine.json")"
+      threads="$("${py}" -c 'import json, sys; print(json.load(open(sys.argv[1]))["threads"])' "$out/machine.json")"
+      "${py}" - "$out/machine.json" > "$out/models.tsv" <<'PYTHON'
       import json
       import sys
       machine = json.load(open(sys.argv[1], encoding="utf-8"))
-      args = [str(arg) for arg in (json.load(open(sys.argv[2], encoding="utf-8")).get("args") or [])]
-      model = args[args.index("--native") + 1] if "--native" in args else ""
-      print(machine.get("context", 32768))
-      print(machine.get("threads", 12))
-      print(model)
+      for name, model in (machine.get("models") or {}).items():
+          print("%s\t%s" % (name, model.get("gguf", "")))
       PYTHON
-      )
-      context="''${fitSettings[0]:-32768}"
-      threads="''${fitSettings[1]:-12}"
-      model="''${fitSettings[2]:-}"
-      if [ -n "$model" ]; then
+      while IFS=$'\t' read -r name model; do
+        [ -n "$model" ] || continue
         "${llamaVulkan}/bin/llama-server" -m "$model" --host 127.0.0.1 --port 8199 \
           -c "$context" -t "$threads" -np 1 --no-webui --jinja -fa auto --special -lv 5 \
-          > "$out/fit.log.raw" 2>&1 &
+          > "$out/fit-$name.log.raw" 2>&1 &
         serverPid=$!
         for _ in $(seq 1 120); do
-          if grep -q "model loaded" "$out/fit.log.raw" 2>/dev/null; then break; fi
+          if grep -q "model loaded" "$out/fit-$name.log.raw" 2>/dev/null; then break; fi
           sleep 5
         done
         kill "$serverPid" 2>/dev/null || true
         wait "$serverPid" 2>/dev/null || true
         grep -E "common_fit_a|fit_impl|load_tensors: offloaded|model buffer size|llama_kv_cache: size =|compute buffer size|memory breakdown" \
-          "$out/fit.log.raw" > "$out/fit.log" || true
-        rm -f "$out/fit.log.raw"
+          "$out/fit-$name.log.raw" > "$out/fit-$name.log" || true
+        rm -f "$out/fit-$name.log.raw"
         # an empty log is no evidence: the report only links to it when the load said something
-        [ -s "$out/fit.log" ] || rm -f "$out/fit.log"
-      fi
+        [ -s "$out/fit-$name.log" ] || rm -f "$out/fit-$name.log"
+      done < "$out/models.tsv"
+      rm -f "$out/models.tsv"
 
       echo "The report: nix run .#bench-report"
     '';

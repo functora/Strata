@@ -1,0 +1,18 @@
+The lighthouse keeper, Elias, had spent thirty years tending the light on the jagged cliff. Every night, he climbed the narrow spiral staircase, his boots creaking against the cold stone. The wind howled outside, but inside the lantern room, the amber glow of the lamp felt steady and warm.
+
+One evening, a storm rolled in—darker and louder than any he had weathered before. The waves crashed against
+
+====
+
+Here's a Python function that parses a CSV file into a list of dictionaries, along with tests using the `unittest` module:
+
+```python
+import csv
+
+def parse_csv_to_dicts(file_path):
+    """
+    Parses a CSV file and returns a list of dictionaries.
+    The first row is used as the keys for each dictionary.
+    """
+    with open(file_path, mode='r', newline='', encoding='utf-8') as file:
+        read
