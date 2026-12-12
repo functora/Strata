@@ -61,14 +61,18 @@ class CompareStandardResults(StandardBase):
             if s["phase"] == "performance" and s["case_id"] == "prompt-4k":
                 if s["metric"] == "decode_tps":
                     s["median"] = 50.0
+                    s["n"] = 1
                 if s["metric"] == "ttft_s":
                     s["median"] = 1.0
+                    s["n"] = 1
         for s in cand["summaries"]:
             if s["phase"] == "performance" and s["case_id"] == "prompt-4k":
                 if s["metric"] == "decode_tps":
                     s["median"] = 60.0
+                    s["n"] = 1
                 if s["metric"] == "ttft_s":
                     s["median"] = 2.0
+                    s["n"] = 1
         rows = {(r["case_id"], r["metric"]): r for r in bs.compare(base, cand)["rows"]}
         self.assertEqual(rows[("prompt-4k", "decode_tps")]["change_pct"], 20.0)
         self.assertEqual(rows[("prompt-4k", "decode_tps")]["better"], "candidate")      # a higher rate is better

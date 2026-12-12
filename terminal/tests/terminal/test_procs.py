@@ -114,10 +114,11 @@ class Procs(unittest.TestCase):
 
     def test_an_engine_orphan_of_this_executable_is_found_and_a_live_one_is_not(self):
         # an "engine": this interpreter running --serve; its starter is gone after the middle process exits
+        engine_exe = procs.exe_path(os.getpid()) or sys.executable
         code = ("import subprocess,sys; p=subprocess.Popen([sys.executable,'-c','import time; time.sleep(120)','--serve'],"
                 "stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,"
                 "creationflags=%d); print(p.pid, flush=True)" % NO_WINDOW)
-        middle = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=30)
+        middle = subprocess.run([engine_exe, "-c", code], capture_output=True, text=True, timeout=30)
         orphan_pid = int(middle.stdout.split()[0])
         self.addCleanup(lambda: procs.start_token(orphan_pid) and os.kill(orphan_pid, 9))
         deadline = time.monotonic() + 10
@@ -128,11 +129,11 @@ class Procs(unittest.TestCase):
         deadline = time.monotonic() + 10
         while procs.identify(live.pid) is None and time.monotonic() < deadline:
             time.sleep(0.05)
-        found = [i.pid for i in procs.orphans_of(sys.executable)]
+        found = [i.pid for i in procs.orphans_of(engine_exe)]
         self.assertIn(orphan_pid, found)
         self.assertNotIn(live.pid, found, "this test process started it: a live parent")
-        self.assertEqual(procs.orphans_of(str(Path(sys.executable).with_name("not-the-engine"))), [])
-        ended = procs.end_orphans(sys.executable, grace=2)
+        self.assertEqual(procs.orphans_of(str(Path(engine_exe).with_name("not-the-engine"))), [])
+        ended = procs.end_orphans(engine_exe, grace=2)
         self.assertIn(orphan_pid, [e["pid"] for e in ended])
         self.assertIsNone(live.poll())
         self.assertIsNone(procs.start_token(orphan_pid))

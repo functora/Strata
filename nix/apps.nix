@@ -17,7 +17,21 @@ let
   #   nix run .#test -- --only py-tools   one step
   testPkg = pkgs.writeShellApplication {
     name = "strata-test";
-    runtimeInputs = [ python.test pkgs.cmake pkgs.ninja newPkgs.nodejs_24 pkgs.jq ];
+    runtimeInputs = [
+      pkgs.bashInteractive
+      pkgs.procps
+      python.test
+      pkgs.git
+      pkgs.gcc
+      pkgs.gnumake
+      pkgs.pkg-config
+      pkgs.cmake
+      pkgs.ninja
+      pkgs.findutils
+      pkgs.gnutar
+      newPkgs.nodejs_24
+      pkgs.jq
+    ];
     text = ''
       repo="''${STRATA_REPO:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
       cd "$repo" || exit 1

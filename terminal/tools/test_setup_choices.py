@@ -540,6 +540,9 @@ class RotationalDisk(unittest.TestCase):
         if not sys.platform.startswith("linux"):
             self.assertIsNone(setup.rotational_disk(__file__))   # Windows: never
             return
+        if not os.path.isdir("/sys/block"):
+            self.assertIsNone(setup.rotational_disk(__file__))
+            return
         self.assertIn(setup.rotational_disk(__file__), (None,) + tuple(os.listdir("/sys/block")))
 
 

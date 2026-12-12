@@ -166,6 +166,8 @@
               cmake
               ninja
               pkg-config
+              bashInteractive
+              procps
               # The comparison's harness (tools/bench/bench_inkling_vs_llama.py) and the Vulkan build.
               vulkan-headers
               vulkan-loader
