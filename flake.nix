@@ -15,36 +15,10 @@
     # from this set too: the same ones terminal/requirements.txt pins (with the patch releases that set has:
     # numpy 2.5.4, regex 2026.9.29 and tqdm 4.70.0 are one step newer than the pins).
     llamacppNixpkgs.url = "github:NixOS/nixpkgs/c555305170f8bdcc9d420912c04cdf3d6d61d08c";
-    # The model Strata serves.  One file, pinned by its hash in flake.lock: the same bytes on every machine.
-    # Another file: nix build .#strata --override-input model /path/to/folder/with/the/model.gguf
-    model = {
-      url = "https://huggingface.co/ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF/resolve/357051619a8805c032e58a9976cea9bddb0832cd/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf";
-      flake = false;
-    };
-    # The card's picture reader (the Vision shard), pinned like the setup downloads it.
-    vision = {
-      url = "https://huggingface.co/strata-engine/Inkling-2-Mini-Strata/resolve/5623ceb47d7a01db827460ce1c23e7818a75661b/Inkling-2-Mini-Vision-v2.strata";
-      flake = false;
-    };
-    # The chat template of Inkling-2-Mini.  The GSQ file carries it inside the GGUF; some community
-    # checkpoints (the OBLITERATED one) do not, so the template is pinned here as well: the same file
-    # the setup downloads beside a model (6,868 bytes, byte for byte the one inside the GSQ file).
-    chat-template = {
-      url = "https://huggingface.co/strata-engine/Inkling-2-Mini-Strata/resolve/5623ceb47d7a01db827460ce1c23e7818a75661b/chat_template.jinja";
-      flake = false;
-    };
-    # The OBLITERATED fine-tune of Inkling-2-Mini (Apache-2.0, not gated): a community checkpoint with
-    # the model's refusal directions removed.  Pinned like the model; nix build .#strata-obliterated.
-    model-obliterated = {
-      url = "https://huggingface.co/OBLITERATUS/Inkling-2-Mini-OBLITERATED/resolve/c36a0ec6815b53feb95be185bdab6fac0241bcc0/Inkling-2-Mini-OBLITERATED-v2e-IQ4_NL.gguf";
-      flake = false;
-    };
   };
 
-  outputs = inputs@{ nixpkgs, llamacpp, llamacppNixpkgs, model, vision, self, ... }:
+  outputs = { nixpkgs, llamacpp, llamacppNixpkgs, self, ... }:
     let
-      chatTemplate = inputs."chat-template";
-      modelObliterated = inputs."model-obliterated";
       systems = [ "x86_64-linux" "aarch64-linux" ];
       # The AMD engine (the ROCm 5.7 toolchain) is x86_64 only: a card like the RX 570 runs there.
       amdSystems = [ "x86_64-linux" ];
@@ -78,6 +52,49 @@
             rocm-runtime
             rocminfo
           ];
+        };
+
+      artifactsFor = system:
+        import ./nix/artifacts.nix { pkgs = pkgsFor system; };
+
+      engineFor = system:
+        let
+          pkgs = pkgsFor system;
+          rocm = rocmRoot pkgs;
+        in
+        import ./nix/engine.nix {
+          inherit pkgs;
+          lib = pkgs.lib;
+          rocm = rocm;
+          rocmClang = pkgs.rocmPackages_5.llvm.clang;
+          rocmBitcode = "${rocm}/amdgcn/bitcode";
+          archs = [ "gfx803" ];
+        };
+
+      makeStrata = {
+        system ? builtins.currentSystem
+        , model ? (artifactsFor system).model
+        , modelName ? (model.fileName or model.name)
+        , vision ? (artifactsFor system).vision
+        , visionName ? (vision.fileName or vision.name)
+        , chatTemplate ? (artifactsFor system).chatTemplate
+        , engine ? engineFor system
+      }:
+        let
+          pkgs = pkgsFor system;
+          newPkgs = newPkgsFor system;
+          python = import ./nix/python.nix { inherit newPkgs; };
+          terminalSrc = import ./nix/terminal-source.nix { lib = pkgs.lib; };
+          tokenizer = import ./nix/tokenizer.nix {
+            inherit pkgs python engine model chatTemplate;
+          };
+        in
+        {
+          inherit tokenizer;
+          strata = import ./nix/strata.nix {
+            inherit pkgs python engine tokenizer terminalSrc model modelName vision visionName;
+            rocmLib = "${rocmRoot pkgs}/lib";
+          };
         };
 
       # llama.cpp, built from the pinned source.  `vulkan` turns on the Vulkan backend (the shaders are compiled
@@ -122,25 +139,6 @@
           };
         };
 
-      # The model file an input names.  An input is one file, but an override may be a folder that holds
-      # one; both are the same model file for the run config.  The store calls a single-file input
-      # "source", so the file's name is taken from the address the lock keeps.
-      lock = builtins.fromJSON (builtins.readFile ./flake.lock);
-      inputName = node:
-        let
-          url = lock.nodes.${node}.locked.url or "";
-          matched = builtins.match ".*/([^/]+)" url;
-        in
-        if matched == null then "model" else builtins.head matched;
-      inputFile = input: name:
-        if builtins.readFileType input != "directory" then { path = toString input; name = name; }
-        else
-          let
-            names = builtins.attrNames (builtins.readDir input);
-            files = builtins.filter (one: builtins.readFileType (input + "/" + one) == "regular") names;
-          in
-          if builtins.length files == 1 then { path = input + "/" + (builtins.head files); name = builtins.head files; }
-          else throw "the model input must name one file, found ${builtins.length files}";
     in
     {
       devShells = nixpkgs.lib.genAttrs systems (system:
@@ -233,45 +231,19 @@
           let
             rocm = rocmRoot pkgs;
             python = import ./nix/python.nix { inherit newPkgs; };
-            engine = import ./nix/engine.nix {
-              inherit pkgs;
-              lib = pkgs.lib;
-              rocm = rocm;
-              rocmClang = pkgs.rocmPackages_5.llvm.clang;
-              rocmBitcode = "${rocm}/amdgcn/bitcode";
-              archs = [ "gfx803" ];
+            engine = engineFor system;
+            artifacts = artifactsFor system;
+            modelBundle = makeStrata {
+              inherit system engine;
+              model = artifacts.model;
+              vision = artifacts.vision;
+              chatTemplate = artifacts.chatTemplate;
             };
-            terminalSrc = import ./nix/terminal-source.nix { lib = pkgs.lib; };
-            modelInput = inputFile model (inputName "model");
-            visionInput = inputFile vision (inputName "vision");
-            chatTemplateInput = inputFile chatTemplate (inputName "chat-template");
-            obliteratedInput = inputFile modelObliterated (inputName "model-obliterated");
-            tokenizer = import ./nix/tokenizer.nix {
-              inherit pkgs python engine;
-              model = modelInput.path;
-              chatTemplate = chatTemplateInput.path;
-            };
-            obliteratedTokenizer = import ./nix/tokenizer.nix {
-              inherit pkgs python engine;
-              model = obliteratedInput.path;
-              chatTemplate = chatTemplateInput.path;
-            };
-            strata = import ./nix/strata.nix {
-              inherit pkgs python engine tokenizer terminalSrc;
-              model = modelInput.path;
-              modelName = modelInput.name;
-              vision = visionInput.path;
-              visionName = visionInput.name;
-              rocmLib = "${rocm}/lib";
-            };
-            strataObliterated = import ./nix/strata.nix {
-              inherit pkgs python engine terminalSrc;
-              tokenizer = obliteratedTokenizer;
-              model = obliteratedInput.path;
-              modelName = obliteratedInput.name;
-              vision = visionInput.path;
-              visionName = visionInput.name;
-              rocmLib = "${rocm}/lib";
+            obliteratedBundle = makeStrata {
+              inherit system engine;
+              model = artifacts.modelObliterated;
+              vision = artifacts.vision;
+              chatTemplate = artifacts.chatTemplate;
             };
           in
           {
@@ -282,23 +254,22 @@
             # The Terminal: the Python code and its pinned packages.
             strata-terminal = python.runtime;
             # The model's tokenizer, exported from the model file at build time.
-            strata-tokenizer = tokenizer;
-            # The model file itself (the `model` input), as it lies in the store: the input is the file,
-            # so it is not copied a second time (the link points into the store).
+            strata-tokenizer = modelBundle.tokenizer;
+            # The model file itself: a link to the fixed-output derivation in the store.
             strata-model = pkgs.runCommand "strata-model" { } ''
               mkdir -p $out
-              ln -s ${modelInput.path} $out/${modelInput.name}
+              ln -s ${artifacts.model} $out/${artifacts.model.fileName}
             '';
             # The Terminal, the engine, the tokenizer and the model: `nix run .` serves the pinned model.
-            strata = strata;
-            # The same, with the OBLITERATED checkpoint (the `model-obliterated` input) instead.
-            strata-obliterated = strataObliterated;
-            # The OBLITERATED model file itself (the `model-obliterated` input).
+            strata = modelBundle.strata;
+            # The same, with the OBLITERATED checkpoint instead.
+            strata-obliterated = obliteratedBundle.strata;
+            # The OBLITERATED model file: a link to the fixed-output derivation in the store.
             strata-model-obliterated = pkgs.runCommand "strata-model-obliterated" { } ''
               mkdir -p $out
-              ln -s ${obliteratedInput.path} $out/${obliteratedInput.name}
+              ln -s ${artifacts.modelObliterated} $out/${artifacts.modelObliterated.fileName}
             '';
-            default = strata;
+            default = modelBundle.strata;
           })
       );
 
@@ -350,10 +321,15 @@
         }
       );
 
+      lib = {
+        makeStrata = makeStrata;
+      };
+
       checks = nixpkgs.lib.genAttrs amdSystems (system:
         let
           pkgs = pkgsFor system;
           newPkgs = newPkgsFor system;
+          artifacts = artifactsFor system;
           python = import ./nix/python.nix { inherit newPkgs; };
           terminalSrc = import ./nix/terminal-source.nix { lib = pkgs.lib; };
           toolsSrc = pkgs.lib.cleanSourceWith {
@@ -370,6 +346,74 @@
           };
         in
         {
+          artifact-derivations = pkgs.runCommand "strata-artifact-derivations"
+            {
+              modelDrv = builtins.unsafeDiscardStringContext artifacts.model.drvPath;
+              modelHash = artifacts.model.outputHash;
+              modelHashMode = artifacts.model.outputHashMode;
+              modelName = artifacts.model.fileName;
+              modelId = self.packages.${system}.strata.modelId;
+              obliteratedDrv = builtins.unsafeDiscardStringContext artifacts.modelObliterated.drvPath;
+              obliteratedHash = artifacts.modelObliterated.outputHash;
+              obliteratedHashMode = artifacts.modelObliterated.outputHashMode;
+              obliteratedName = artifacts.modelObliterated.fileName;
+              obliteratedModelId = self.packages.${system}.strata-obliterated.modelId;
+              visionDrv = builtins.unsafeDiscardStringContext artifacts.vision.drvPath;
+              visionHash = artifacts.vision.outputHash;
+              visionHashMode = artifacts.vision.outputHashMode;
+              visionName = artifacts.vision.fileName;
+              chatTemplateDrv = builtins.unsafeDiscardStringContext artifacts.chatTemplate.drvPath;
+              chatTemplateHash = artifacts.chatTemplate.outputHash;
+              chatTemplateHashMode = artifacts.chatTemplate.outputHashMode;
+              chatTemplateName = artifacts.chatTemplate.fileName;
+            } ''
+            test -n "$modelDrv"
+            test "$modelHash" = "sha256-ijUVN0w82bZaFnexfoBbseMt+OmHVuXw0v4YN9YqpMs="
+            test "$modelHashMode" = "flat"
+            test "$modelName" = "Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf"
+            test "$modelId" = "inkling-2-mini-gsq-rco-iq3-s-gguf"
+            test -n "$obliteratedDrv"
+            test "$obliteratedHash" = "sha256-lLxhcMUlxnpnnEmwHFlrNHTtLrsfV3muG3DA10z3roQ="
+            test "$obliteratedHashMode" = "flat"
+            test "$obliteratedName" = "Inkling-2-Mini-OBLITERATED-v2e-IQ4_NL.gguf"
+            test "$obliteratedModelId" = "inkling-2-mini-obliterated-v2e-iq4-nl-gguf"
+            test -n "$visionDrv"
+            test "$visionHash" = "sha256-NKF2UFJ2cptYdE/J7kClAFu/+aWQ2OH32+grrzPvB9U="
+            test "$visionHashMode" = "flat"
+            test "$visionName" = "Inkling-2-Mini-Vision-v2.strata"
+            test -n "$chatTemplateDrv"
+            test "$chatTemplateHash" = "sha256-U6kDXzJVlFcEtYV2V8+wDBFlCQwGQcT3gqDL8mjMFtw="
+            test "$chatTemplateHashMode" = "flat"
+            test "$chatTemplateName" = "chat_template.jinja"
+            test "$modelDrv" != "$obliteratedDrv"
+            test "$modelDrv" != "$visionDrv"
+            test "$modelDrv" != "$chatTemplateDrv"
+            test "$obliteratedDrv" != "$visionDrv"
+            test "$obliteratedDrv" != "$chatTemplateDrv"
+            test "$visionDrv" != "$chatTemplateDrv"
+            touch $out
+          '';
+          custom-model = let
+            custom = self.lib.makeStrata {
+              inherit system;
+              model = pkgs.writeText "custom.gguf" "not a model";
+            };
+            default = self.lib.makeStrata { inherit system; };
+          in
+          pkgs.runCommand "strata-custom-model"
+            {
+              modelDrv = builtins.unsafeDiscardStringContext custom.strata.drvPath;
+              modelName = custom.strata.modelName;
+              modelId = custom.strata.modelId;
+              defaultDrv = builtins.unsafeDiscardStringContext self.packages.${system}.strata.drvPath;
+              defaultBundleDrv = builtins.unsafeDiscardStringContext default.strata.drvPath;
+            } ''
+            test -n "$modelDrv"
+            test "$modelName" = "custom.gguf"
+            test "$modelId" = "custom-gguf"
+            test "$defaultDrv" = "$defaultBundleDrv"
+            touch $out
+          '';
           # The package builds and the Terminal's own checks pass.
           strata = self.packages.${system}.strata;
           # The repository's own tests of the Nix helpers (the placement plan and the report).
@@ -377,9 +421,12 @@
             cp -r ${terminalSrc} terminal
             cp -r ${toolsSrc} tools
             cp -r ${nixSrc} nix
-            chmod -R u+w terminal tools nix
+            cp ${./flake.nix} flake.nix
+            cp ${./flake.lock} flake.lock
+            chmod -R u+w terminal tools nix flake.nix flake.lock
             cd terminal
             ${python.test}/bin/python3 -m pytest -q \
+              ../tools/test_nix_artifacts.py \
               ../tools/test_nix_plan_placement.py ../tools/test_report_inkling_vs_llama.py
             touch $out
           '';

@@ -37,9 +37,8 @@ pkgs.stdenv.mkDerivation {
     cp -r ${tokenizer} $out/share/strata/tokenizer
     cp ${./plan_placement.py} $out/share/strata/plan_placement.py
 
-    # The model files under their own names: the store calls a single-file input "source", and the
-    # Terminal's plan reads a model by its header (the links point into the store: the files are not
-    # copied a second time).
+    # The model files under their own names: the Terminal's plan reads a model by its header (the
+    # links point into the store: the files are not copied a second time).
     ln -s ${model} $out/share/strata/model/${modelName}
     ln -s ${vision} $out/share/strata/model/${visionName}
 
@@ -75,6 +74,11 @@ pkgs.stdenv.mkDerivation {
 
     runHook postInstall
   '';
+
+  passthru = {
+    modelName = modelName;
+    modelId = modelLabel;
+  };
 
   meta = {
     description = "Strata: the Terminal, the engine and the model, ready to serve";
