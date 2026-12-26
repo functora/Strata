@@ -191,10 +191,8 @@ This page is built by `python tools/bench_results_index.py` (`--check` fails whe
 | [2026-12-04-community-rtx-3090-qwen4-35b-a3b](2026-12-04-community-rtx-3090-qwen4-35b-a3b/) | Community benchmark on NVIDIA GeForce RTX 3090 | 2 |
 | [2026-12-04-community-rtx-3090-qwen4-35b-a3b-ud-q4-k-xl](2026-12-04-community-rtx-3090-qwen4-35b-a3b-ud-q4-k-xl/) | Community benchmark on NVIDIA GeForce RTX 3090 | 2 |
 | [2026-12-04-community-rtx-4090-qwen4-35b-a3b-iq3-xxs-iq3xxs](2026-12-04-community-rtx-4090-qwen4-35b-a3b-iq3-xxs-iq3xxs/) | Community benchmark on NVIDIA GeForce RTX 4090 | 2 |
-<<<<<<< HEAD
 | [2026-12-05-community-rx-570-gfx803-inkling-vs-llamacpp](2026-12-05-community-rx-570-gfx803-inkling-vs-llamacpp/) | Community benchmark: AMD Radeon RX 570 (gfx803), Inkling-2-Mini against llama.cpp | 11 |
 | [2026-12-10-community-rx-570-gfx803-inkling-vs-llamacpp](2026-12-10-community-rx-570-gfx803-inkling-vs-llamacpp/) | Community benchmark: AMD Radeon RX 570 (gfx803), Inkling-2-Mini against llama.cpp | 20 |
-=======
 | [2026-12-05-community-3x-rtx-2080-ti-layer-split](2026-12-05-community-3x-rtx-2080-ti-layer-split/) | Community benchmark: 3x RTX 2080 Ti (11 GB), layer split auto vs a tuned split | 11 |
 | [2026-12-05-community-instinct-mi50-qwen4](2026-12-05-community-instinct-mi50-qwen4/) | Community benchmark on Radeon Instinct MI50 32GB | 3 |
 | [2026-12-05-community-rx-9070-xt-linux-hip](2026-12-05-community-rx-9070-xt-linux-hip/) | Community benchmark on AMD Radeon RX 9070 XT (16 GiB, Linux HIP) | 73 |
@@ -214,7 +212,6 @@ This page is built by `python tools/bench_results_index.py` (`--check` fails whe
 | [2026-12-06-standard-rtx-3090-qwen4-ultra](2026-12-06-standard-rtx-3090-qwen4-ultra/) | [Benchmark] Qwen4-35B-A3B Ultra on RTX 3090 (Ampere, sm_86): standard results + Loop silently off when model_name is changed | 1 |
 | [2026-12-06-standard-rtx-4070-ti-20261206T084831Z-8a415bcd](2026-12-06-standard-rtx-4070-ti-20261206T084831Z-8a415bcd/) | Strata standard benchmark: NVIDIA GeForce RTX 4070 Ti | 9 |
 | [2026-12-16-rdna23-rx-6900-xt](2026-12-16-rdna23-rx-6900-xt/) | STRATA_RDNA23=1 on two RX 6900 XT (gfx1030), 2026-12-16 | 2 |
->>>>>>> upstream/main
 
 ## Loose files
 

@@ -1376,15 +1376,11 @@ class Strata:
             out = list(own["models"])
             if own.get("legacy_models"):                # Inkling-2-Mini & legacy Hy4.0 .strata: no longer offered publicly, kept discoverable while installed or present locally on disk
                 have = {c.stem[len("strata-"):] for c in self.configs()}
-<<<<<<< HEAD
-                out += [m for m in own["legacy_models"] if (own.get("tag", "") + m).lower() in have]
+                hy4_local = family == "hy4-flash" and self.hy4_visible()
+                out += [m for m in own["legacy_models"] if (own.get("tag", "") + m).lower() in have or hy4_local]
             if own.get("community_models"):             # a community fine-tune: the same (listed while it is installed, never recommended, never downloaded)
                 have = {c.stem[len("strata-"):] for c in self.configs()}
                 out += [m for m in own["community_models"] if (own.get("tag", "") + m).lower() in have]
-=======
-                hy4_local = family == "hy4-flash" and self.hy4_visible()
-                out += [m for m in own["legacy_models"] if (own.get("tag", "") + m).lower() in have or hy4_local]
->>>>>>> upstream/main
             return out
         return sorted((m for m in models if family in models[m].get("families", ("qwen", "swift"))),
                       key=lambda m: bool(models[m].get("experimental")))
