@@ -164,6 +164,7 @@ endif()
 # the device pass agree (the __gfx1100__ style macros are only defined in the device pass).
 if(CMAKE_HIP_ARCHITECTURES MATCHES "gfx1[012][0-9][0-9]")
   target_compile_definitions(strata_hip_runtime INTERFACE STRATA_HIP_DPP=1)
+endif()
 # gfx1150 (Strix Point, Radeon 890M / 880M): the host paths that treat it like the Strix Halo are compiled only into a build whose
 # list has gfx1150 (STRATA_HIP_GFX1150), so every build without it compiles to the same translation units as before.
 if("gfx1150" IN_LIST STRATA_HIP_ARCH_LIST)
