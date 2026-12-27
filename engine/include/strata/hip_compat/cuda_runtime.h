@@ -192,4 +192,10 @@ inline hipError_t cudaGraphInstantiate(hipGraphExec_t* exec, hipGraph_t graph,
 #define cudaMemcpyToSymbol(symbol, ...) hipMemcpyToSymbol(HIP_SYMBOL(symbol), __VA_ARGS__)
 #define cudaMemcpyFromSymbol(dst, symbol, ...) hipMemcpyFromSymbol(dst, HIP_SYMBOL(symbol), __VA_ARGS__)
 
+// ROCm 5.x's hipMemoryType has no Unregistered member (added in ROCm 6): the runtime there reports pageable
+// host memory as hipMemoryTypeHost, or returns an error, which the callers also treat as pageable.
+#if HIP_VERSION_MAJOR < 6
+#define hipMemoryTypeUnregistered hipMemoryTypeHost
+#endif
+
 #include "intrinsics.hpp"
